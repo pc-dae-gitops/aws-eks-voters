@@ -67,7 +67,7 @@ Other secrets are loaded into Vault by `secrets.sh` from JSON files in `resource
 Ingress host names are subdomains of `local_dns`, set in `.envrc`, which defaults to `kubernetes.local.internal`. Add the host names you use to `/etc/hosts`, e.g.
 
 ```text
-127.0.0.1        vault.kubernetes.local.internal grafana.kubernetes.local.internal loki.kubernetes.local.internal victoria-metrics.kubernetes.local.internal
+127.0.0.1        vault.kubernetes.local.internal grafana.kubernetes.local.internal loki.kubernetes.local.internal victoria-metrics.kubernetes.local.internal voters.kubernetes.local.internal
 ```
 
 `setup.sh` warns if `vault.${local_dns}` does not resolve.
@@ -153,6 +153,16 @@ setup.sh --kind --target eks
 This creates the kind and EKS clusters, writes `target-cluster/.envrc`, which points `KUBECONFIG` at `~/.kube/eks-voters.yaml`, then runs `setup.sh` in `target-cluster` to deploy the core addons and the apps in `target-cluster/apps/inputs/apps.yaml` to the EKS cluster. Use a shell in `target-cluster` for the EKS cluster, e.g. to run `setup.sh` again after changing its apps.
 
 The AWS credentials used by tofu-controller are in `creds/aws.sh`, which is not in git, and Vault. When they expire, get new credentials for the session and run `aws-creds.sh`. See the EKS section of the mac-k8s README for the settings and how the cluster is created, and `eks-teardown.sh` to destroy it.
+
+### Voters application
+
+The voters application's AWS infrastructure, its VPC, peered with the EKS cluster's, RDS PostgreSQL database, data volume and manager VM, is created by tofu-controller on the EKS cluster from the `Terraform` objects in the [voters](https://github.com/pc-dae-voters/voters) repository's `infra/aws/flux` folder, deployed by `target-cluster/flux/voters-infra.yaml`. The EKS cluster's `voters-debug` app, in `target-cluster/apps/inputs/apps.yaml`, is a pod with `psql` and the database's credentials. The data is not loaded by Flux, run the voters repository's `bin/setup-aws.sh`, which uploads the data to the manager VM and runs the loaders there, then writes the database's credentials to the EKS cluster's Vault, see the voters README.
+
+The kind cluster's `voters` app, in `local-cluster/apps/inputs/apps.yaml`, deploys PostgreSQL, the API and web UI, at `https://voters.kubernetes.local.internal`, and a Job that loads a subset of the data, generating 1000 people, to the kind cluster, see the voters repository's `deploy/kind/README.md`. The images are not published, build them and push them to the kind cluster's local registry using the voters repository's `bin/kind-build-images.sh` before deploying the app. Set the database's password in your bash profile, `deploy-apps.sh` writes it to Vault, and add `voters.kubernetes.local.internal` to `/etc/hosts`:
+
+```bash
+export VOTERS_DB_PASSWORD=...
+```
 
 ## Destroy
 

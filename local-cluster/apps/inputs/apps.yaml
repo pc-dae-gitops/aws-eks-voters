@@ -7,6 +7,26 @@ spec:
   type: Static
   defaultValues:
     apps:
+      # The voters database, API and web UI, with a subset of the data, from the voters repository's deploy/kind folder,
+      # see its README.md. Build the images and push them to the kind cluster's local registry first, using the voters
+      # repository's bin/kind-build-images.sh. The API and web UI are at https://voters.${dnsSuffix}
+      - name: voters
+        namespace: voters
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae-voters
+          sourceGitHubRepo: voters
+          sourceBranch: feature/voters-api-crud-ui-cli
+          sourcePath: deploy/kind
+        config:
+          # The number of people the voters-loader Job generates
+          votersPeople: "1000"
+          votersImageTag: "0.0.1"
+        secrets:
+          # Only used when the database's data volume is initialised
+          voters-db:
+            PGPASSWORD: ${VOTERS_DB_PASSWORD}
+
       # Sends the kind cluster's telemetry to the EKS cluster's victoria-metrics and loki apps, see
       # target-cluster/apps/inputs/apps.yaml. targetDnsSuffix is the EKS cluster's ingress domain, the EKS cluster's
       # ingress certificates are issued by the same CA as the kind cluster's, the local-ca ConfigMap
@@ -16,13 +36,13 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: main
+          sourceBranch: gateway-gomemlimit
           sourceSecret: observability-git-token
         config:
           # Only to the EKS cluster's VictoriaMetrics and Loki, not New Relic, to keep within its free data limit
-          otelNewRelic: "false"
-          otelVictoriaMetrics: "true"
-          otelLoki: "true"
+          otelNewRelic: "true"
+          otelVictoriaMetrics: "false" # Make true after target cluster is deployed and its VictoriaMetrics is running, to avoid sending telemetry to a non-existent endpoint
+          otelLoki: "false" # Make true after target cluster is deployed and its Loki is running, to avoid sending telemetry to a non-existent endpoint
           # No splunk app
           otelSplunk: "false"
           # kind-cluster.sh exposes kube-controller-manager and kube-scheduler's metrics
@@ -51,8 +71,10 @@ spec:
                 splunk:
                   enabled: ${otelSplunk:=true}
                 victoriametrics:
+                  endpoint: https://victoria-metrics.${targetDnsSuffix}/api/v1/write
                   enabled: ${otelVictoriaMetrics:=false}
                 loki:
+                  endpoint: https://loki.${targetDnsSuffix}/otlp
                   enabled: ${otelLoki:=false}
           - name: otel-cluster
             timeout: 15m
@@ -102,3 +124,112 @@ spec:
                   tls:
                     caConfigMap: local-ca
                     caKey: CA.cer
+
+      - name: arc-controller
+        namespace: arc-system
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: arc-controller
+            chart: ./local-cluster/apps/arc-runners-controller/chart
+
+      - name: pc-dae-observability-local-runners
+        namespace: arc-pc-dae-observability-runners
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          arc-runners/pc-dae-observability-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-observability-gha
+              runnerScaleSetName: pc-dae-observability-runners
+              minRunners: 2
+              maxRunners: 6
+              region: local
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+
+      - name: pc-dae-voters-voters-local-runners
+        namespace: arc-pc-dae-voters-voters-runners
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          arc-runners/pc-dae-voters-voters-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-voters-voters-gha
+              runnerScaleSetName: pc-dae-voters-voters-runners
+              minRunners: 2
+              maxRunners: 6
+              region: local
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+
+      - name: pc-dae-gitops-mac-k8s-local-runners
+        namespace: arc-pc-dae-gitops-mac-k8s-runners
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-mac-k8s-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-gitops-mac-k8s-gha
+              runnerScaleSetName: pc-dae-gitops-mac-k8s-runners
+              minRunners: 2
+              maxRunners: 6
+              region: local
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+
+      - name: consul
+        namespace: consul
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: consul
+            chart: ./local-cluster/apps/consul/chart
+            values:
+              global:
+                openshift:
+                  enabled: true
+              server:
+                storgageClass: ${storageClass}

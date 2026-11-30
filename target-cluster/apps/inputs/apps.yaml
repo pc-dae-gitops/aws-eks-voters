@@ -16,7 +16,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae-voters
           sourceGitHubRepo: voters
-          sourceBranch: main
+          sourceBranch: feature/voters-api-crud-ui-cli
           sourcePath: debug
 
       - name: otel
@@ -25,7 +25,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: main
+          sourceBranch: gateway-gomemlimit
           sourceSecret: observability-git-token
         config:
           otelVictoriaMetrics: "true"
@@ -91,8 +91,10 @@ spec:
                 splunk:
                   enabled: ${otelSplunk:=true}
                 victoriametrics:
+                  endpoint: https://victoria-metrics.${targetDnsSuffix}/api/v1/write
                   enabled: ${otelVictoriaMetrics:=false}
                 loki:
+                  endpoint: https://loki.${targetDnsSuffix}/otlp
                   enabled: ${otelLoki:=false}
 
       - name: victoria-metrics
@@ -101,7 +103,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: main
+          sourceBranch: gateway-gomemlimit
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -132,7 +134,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: main
+          sourceBranch: gateway-gomemlimit
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -166,7 +168,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: main
+          sourceBranch: gateway-gomemlimit
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -193,3 +195,114 @@ spec:
                     - secretName: grafana-tls
                       hosts:
                         - grafana.${dnsSuffix}
+
+
+      - name: arc-controller
+        namespace: arc-system
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: arc-controller
+            chart: ./local-cluster/apps/arc-runners-controller/chart
+
+      - name: pc-dae-observability-local-runners
+        namespace: arc-pc-dae-observability-runners
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          arc-runners/pc-dae-observability-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-observability-gha
+              runnerScaleSetName: aws-pc-dae-observability-runners
+              minRunners: 2
+              maxRunners: 6
+              region: aws
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+
+      - name: pc-dae-voters-voters-local-runners
+        namespace: arc-pc-dae-voters-voters-runners
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          arc-runners/pc-dae-voters-voters-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-voters-voters-gha
+              runnerScaleSetName: aws-pc-dae-voters-voters-runners
+              minRunners: 2
+              maxRunners: 6
+              region: aws
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+
+      - name: pc-dae-gitops-mac-k8s-local-runners
+        namespace: arc-pc-dae-gitops-mac-k8s-runners
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          arc-runners/pc-dae-gitops-mac-k8s-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-gitops-mac-k8s-gha
+              runnerScaleSetName: aws-pc-dae-gitops-mac-k8s-runners
+              minRunners: 2
+              maxRunners: 6
+              region: aws
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+
+      - name: consul
+        namespace: consul
+        source:
+          sourceSecret: gitops-read
+          sourceBranch: external-vault-arc-runners
+        secrets:
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: consul
+            chart: ./local-cluster/apps/consul/chart
+            values:
+              global:
+                openshift:
+                  enabled: true
+              server:
+                storgageClass: ${storageClass}
