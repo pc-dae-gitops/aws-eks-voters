@@ -8,10 +8,11 @@ spec:
   defaultValues:
     apps:
       # The voters API and web UI, at https://voters.${dnsSuffix}, and the voters-debug pod, with psql, from the voters
-      # repository's deploy/eks folder. The database is RDS, created by voters-infra, see flux/voters-infra.yaml, and
-      # loaded by the voters repository's bin/setup-aws.sh. The voters-db ExternalSecret reads its connection details
-      # from Vault at apps/voters/voters-db, written by the voters repository's bin/db-vault-secret.sh, so there are no
-      # secrets here. The voters-api image is on Docker Hub, pushed by the voters repository's bin/build-images.sh
+      # repository's deploy/eks folder, and its AWS infrastructure, the Terraform objects in its infra/aws/flux folder,
+      # applied by tofu-controller from the same branch, see the mac-k8s README's App infrastructure. The database is
+      # RDS, at voters-db.${dnsSuffix}, loaded by the voters repository's bin/setup-aws.sh. Its password is
+      # VOTERS_PGPASSWORD, set it in your bash profile, RDS doesn't allow /, @, " or spaces. The voters-api image is on
+      # Docker Hub, pushed by the voters repository's bin/build-images.sh
       - name: voters
         namespace: voters
         source:
@@ -20,9 +21,20 @@ spec:
           sourceGitHubRepo: voters
           sourceBranch: feature/voters-api-crud-ui-cli
           sourcePath: deploy/eks
+        infra:
+          path: infra/aws/flux
+          # tofu-controller
+          dependsOn:
+            - core-eks
         config:
           votersRegistry: docker.io/paulcarltondae
           votersImageTag: "0.0.1"
+        secrets:
+          voters-db:
+            PGPASSWORD: ${VOTERS_PGPASSWORD}
+          # The infrastructure's Terraform variables, the RDS database's password
+          tf-vars:
+            db_password: ${VOTERS_PGPASSWORD}
 
       - name: otel
         namespace: otel

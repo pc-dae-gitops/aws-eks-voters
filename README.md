@@ -156,12 +156,16 @@ The AWS credentials used by tofu-controller are in `creds/aws.sh`, which is not 
 
 ### Voters application
 
-The voters application's AWS infrastructure, its VPC, peered with the EKS cluster's, RDS PostgreSQL database, data volume and manager VM, is created by tofu-controller on the EKS cluster from the `Terraform` objects in the [voters](https://github.com/pc-dae-voters/voters) repository's `infra/aws/flux` folder, deployed by `target-cluster/flux/voters-infra.yaml`. The EKS cluster's `voters` app, in `target-cluster/apps/inputs/apps.yaml`, deploys the API and web UI, at `https://voters.<ingress domain>`, using the RDS database, and the `voters-debug` pod, with `psql`. Its `voters-api` image is on Docker Hub, pushed by the voters repository's `bin/build-images.sh`. The data is not loaded by Flux, run the voters repository's `bin/setup-aws.sh`, which uploads the data to the manager VM and runs the loaders there, then writes the database's connection details to the EKS cluster's Vault, at `apps/voters/voters-db`, for the `voters` app, see the voters README.
+The voters application is the `voters` app in `target-cluster/apps/inputs/apps.yaml` and `local-cluster/apps/inputs/apps.yaml`, from the [voters](https://github.com/pc-dae-voters/voters) repository's `feature/voters-api-crud-ui-cli` branch. Change the app's `sourceBranch` to use another branch, on the EKS cluster it is used for the infrastructure too.
 
-The kind cluster's `voters` app, in `local-cluster/apps/inputs/apps.yaml`, deploys PostgreSQL, the API and web UI, at `https://voters.kubernetes.local.internal`, and a Job that loads a subset of the data, generating 1000 people, to the kind cluster, see the voters repository's `deploy/kind/README.md`. The images are not published, build them and push them to the kind cluster's local registry using the voters repository's `bin/build-images.sh` before deploying the app. Set the database's password in your bash profile, `deploy-apps.sh` writes it to Vault, and add `voters.kubernetes.local.internal` to `/etc/hosts`:
+On the EKS cluster, the app's `infra` deploys its AWS infrastructure, its VPC, peered with the EKS cluster's, RDS PostgreSQL database, data volume and manager VM, the `Terraform` objects in the voters repository's `infra/aws/flux` folder, applied by tofu-controller. The mac-k8s apps ResourceSet creates the `voters` GitRepository and `voters-infra` Kustomization in `flux-system`, see the mac-k8s README's App infrastructure. The app deploys the API and web UI, at `https://voters.<ingress domain>`, and the `voters-debug` pod, with `psql`, using the database at `voters-db.<ingress domain>`, a CNAME in the ingress domain's private hosted zone. Its `voters-api` image is on Docker Hub, pushed by the voters repository's `bin/build-images.sh`. The data is not loaded by Flux, run the voters repository's `bin/setup-aws.sh`, which uploads the data to the manager VM and runs the loaders there, see the voters README.
+
+On the kind cluster, the app deploys PostgreSQL, the API and web UI, at `https://voters.kubernetes.local.internal`, and a Job that loads a subset of the data, generating 1000 people, see the voters repository's `deploy/kind/README.md`. The images are not published, build them and push them to the kind cluster's local registry using the voters repository's `bin/build-images.sh` before deploying the app. Add `voters.kubernetes.local.internal` to `/etc/hosts`.
+
+On both clusters the database's user is `voters` and its password is `VOTERS_PGPASSWORD`, set it in your bash profile, `deploy-apps.sh` writes it to Vault. RDS doesn't allow `/`, `@`, `"` or spaces in it:
 
 ```bash
-export VOTERS_DB_PASSWORD=...
+export VOTERS_PGPASSWORD=...
 ```
 
 ## Destroy

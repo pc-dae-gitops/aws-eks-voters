@@ -25,7 +25,7 @@ spec:
         secrets:
           # Only used when the database's data volume is initialised
           voters-db:
-            PGPASSWORD: ${VOTERS_DB_PASSWORD}
+            PGPASSWORD: ${VOTERS_PGPASSWORD}
 
       # Sends the kind cluster's telemetry to the EKS cluster's victoria-metrics and loki apps, see
       # target-cluster/apps/inputs/apps.yaml. targetDnsSuffix is the EKS cluster's ingress domain, the EKS cluster's
