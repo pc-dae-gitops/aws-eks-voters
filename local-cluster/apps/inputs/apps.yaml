@@ -9,7 +9,7 @@ spec:
     apps:
       # The voters database, API and web UI, with a subset of the data, from the voters repository's deploy/kind folder,
       # see its README.md. Build the images and push them to the kind cluster's local registry first, using the voters
-      # repository's bin/kind-build-images.sh. The API and web UI are at https://voters.${dnsSuffix}
+      # repository's bin/build-images.sh. The API and web UI are at https://voters.${dnsSuffix}
       - name: voters
         namespace: voters
         source:
