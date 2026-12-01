@@ -42,11 +42,12 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: gateway-gomemlimit
+          sourceBranch: mimir-scalable
           sourceSecret: observability-git-token
         config:
           otelVictoriaMetrics: "true"
           otelLoki: "true"
+          otelMimir: "true"
           # No splunk app on the EKS cluster
           otelSplunk: "false"
           # EKS manages kube-controller-manager and kube-scheduler, they can't be scraped
@@ -95,6 +96,14 @@ spec:
               platforms:
                 kubernetes:
                   controlPlaneComponents: ${otelControlPlaneComponents:=false}
+              # VictoriaMetrics runs as a VMCluster, and Mimir, see the observability repository's otel README
+              backends:
+                victoria-metrics:
+                  enabled: false
+                vmstorage: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmstorage, port: 8482}
+                vminsert: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vminsert, port: 8480}
+                vmselect: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmselect, port: 8481}
+                mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/name, podLabelValue: mimir, port: 8080}
           - name: otel-gateway
             chart: ./otel/gateway/otel-gateway
             values:
@@ -108,8 +117,12 @@ spec:
                 splunk:
                   enabled: ${otelSplunk:=true}
                 victoriametrics:
-                  endpoint: https://victoria-metrics.${targetDnsSuffix}/api/v1/write
+                  endpoint: https://victoria-metrics.${targetDnsSuffix}/insert/0/prometheus/api/v1/write # VMCluster's vminsert
                   enabled: ${otelVictoriaMetrics:=false}
+                # The same metrics as victoriametrics, sent to Mimir by a separate pipeline using OTLP
+                mimir:
+                  endpoint: https://mimir.${targetDnsSuffix}/otlp
+                  enabled: ${otelMimir:=false}
                 loki:
                   endpoint: https://loki.${targetDnsSuffix}/otlp
                   enabled: ${otelLoki:=false}
@@ -120,7 +133,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: gateway-gomemlimit
+          sourceBranch: mimir-scalable
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -131,6 +144,8 @@ spec:
             chart: ./victoria-metrics/victoria-metrics
             timeout: 10m
             values:
+              # VMCluster, vmstorage, vminsert and vmselect, the ingress sends /insert to vminsert and the rest to vmselect
+              mode: cluster
               victoria-metrics-k8s-stack:
                 vmsingle:
                   ingress:
@@ -151,7 +166,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: gateway-gomemlimit
+          sourceBranch: mimir-scalable
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -162,16 +177,14 @@ spec:
             chart: ./loki/loki
             timeout: 10m
             values:
+              # Loki microservices behind the loki-gateway, with bundled MinIO object storage
+              mode: distributed
               loki:
                 ingress:
-                  enabled: true # Loki has no UI, / redirects to /services which lists the state of the Loki components
+                  enabled: true # Routed to the loki-gateway in distributed mode
                   ingressClassName: ${ingressClassName}
                   annotations:
                     cert-manager.io/cluster-issuer: local-ca-issuer
-                    nginx.ingress.kubernetes.io/app-root: /services
-                  paths:
-                    queryFrontend:
-                      - / # All components run in the single binary, route every path to it
                   hosts:
                     - loki.${dnsSuffix}
                   tls:
@@ -179,13 +192,48 @@ spec:
                       hosts:
                         - loki.${dnsSuffix}
 
+      # Grafana Mimir, a second metrics store beside VictoriaMetrics, with bundled MinIO and Kafka
+      - name: mimir
+        namespace: mimir
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: mimir-scalable
+          sourceSecret: observability-git-token
+        secrets:
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+        releases:
+          - name: mimir
+            chart: ./mimir/mimir
+            timeout: 20m # The ingesters and store-gateways start one zone at a time
+            values:
+              mimir-distributed:
+                gateway:
+                  ingress:
+                    enabled: true
+                    ingressClassName: ${ingressClassName}
+                    annotations:
+                      cert-manager.io/cluster-issuer: local-ca-issuer
+                    hosts:
+                      - host: mimir.${dnsSuffix}
+                        paths:
+                          - path: /
+                            pathType: Prefix
+                    tls:
+                      - secretName: mimir-tls
+                        hosts:
+                          - mimir.${dnsSuffix}
+
       - name: grafana
         namespace: grafana
         source:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: gateway-gomemlimit
+          sourceBranch: mimir-scalable
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -198,6 +246,13 @@ spec:
           - name: grafana
             chart: ./grafana/grafana
             values:
+              datasources:
+                victoriametrics:
+                  url: http://vmselect-vm.victoria-metrics.svc:8481/select/0/prometheus
+                mimir:
+                  enabled: true
+                loki:
+                  url: http://loki-gateway.loki.svc
               grafana:
                 admin:
                   existingSecret: grafana-admin
