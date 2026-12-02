@@ -62,7 +62,7 @@ spec:
             username: git
         releases:
           - name: otel-node
-            chart: ./otel/node/otel-node
+            chart: ./otel/node/collector
             values:
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}
@@ -78,7 +78,7 @@ spec:
                 loki:
                   enabled: ${otelLoki:=false}
           - name: otel-cluster
-            chart: ./otel/cluster/otel-cluster
+            chart: ./otel/cluster/collector
             values:
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}
@@ -105,7 +105,7 @@ spec:
                 vmselect: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmselect, port: 8481}
                 mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/name, podLabelValue: mimir, port: 8080}
           - name: otel-gateway
-            chart: ./otel/gateway/otel-gateway
+            chart: ./otel/gateway/collector
             values:
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}

@@ -59,7 +59,7 @@ spec:
           - name: otel-node
             # The collectors are replaced one at a time, which takes longer than the default 5m on kind
             timeout: 15m
-            chart: ./otel/node/otel-node
+            chart: ./otel/node/collector
             values:
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}
@@ -78,7 +78,7 @@ spec:
                   enabled: ${otelLoki:=false}
           - name: otel-cluster
             timeout: 15m
-            chart: ./otel/cluster/otel-cluster
+            chart: ./otel/cluster/collector
             values:
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}
@@ -101,7 +101,7 @@ spec:
                   controlPlaneComponents: ${otelControlPlaneComponents:=false}
           - name: otel-gateway
             timeout: 15m
-            chart: ./otel/gateway/otel-gateway
+            chart: ./otel/gateway/collector
             values:
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}
