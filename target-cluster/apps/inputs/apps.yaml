@@ -183,7 +183,7 @@ spec:
         releases:
           - name: loki
             chart: ./loki/loki
-            timeout: 10m
+            timeout: 20m # Longer than upstream.loki.timeout, as this release waits for loki-upstream
             values:
               # Loki microservices behind the loki-gateway, with bundled MinIO object storage
               mode: distributed
