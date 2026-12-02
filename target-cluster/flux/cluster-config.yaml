@@ -52,8 +52,7 @@ data:
   ingressVpcSourceRanges: "10.0.0.0/16"
   # EKS clusters, the ingress load balancer's Elastic IP addresses and the AWS Load Balancer Controller's settings, see
   # eks_ingress_env in bin/lib.sh
-  ingressEipAllocations: "eipalloc-0ecb2dd914342fc64"
-  ingressSubnets: "subnet-08fbca0e6c72a5bea"
+  ingressEipAllocations: "eipalloc-0ecb2dd914342fc64,eipalloc-039d046c7c52fdd2e,eipalloc-0d8d87199e95dd16f"
   awsRegion: "eu-west-1"
   awsVpcId: "vpc-04e9e24ce5f8a5f26"
   # Ingress domain of the target cluster created by setup.sh --target, e.g. eks, see target_dns_suffix in bin/lib.sh.
