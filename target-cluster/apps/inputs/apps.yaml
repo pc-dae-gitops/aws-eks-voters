@@ -330,7 +330,7 @@ spec:
           arc-runners/pc-dae-voters-voters-gha:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -338,7 +338,7 @@ spec:
           - name: pc-dae
             chart: ./local-cluster/apps/arc-runners/chart
             values:
-              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigUrl: https://github.com/pc-dae-voters/voters
               githubConfigSecret: pc-dae-voters-voters-gha
               runnerScaleSetName: aws-pc-dae-voters-voters-runners
               minRunners: 2
@@ -357,7 +357,7 @@ spec:
           arc-runners/pc-dae-gitops-mac-k8s-gha:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -365,7 +365,7 @@ spec:
           - name: pc-dae
             chart: ./local-cluster/apps/arc-runners/chart
             values:
-              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
               githubConfigSecret: pc-dae-gitops-mac-k8s-gha
               runnerScaleSetName: aws-pc-dae-gitops-mac-k8s-runners
               minRunners: 2
