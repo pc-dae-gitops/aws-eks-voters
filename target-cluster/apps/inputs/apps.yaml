@@ -187,6 +187,9 @@ spec:
             values:
               # Loki microservices behind the loki-gateway, with bundled MinIO object storage
               mode: distributed
+              upstream:
+                loki:
+                  timeout: 15m # The distributed install takes longer than the default 5m, a timeout reinstalls it
               loki:
                 ingress:
                   enabled: true # Routed to the loki-gateway in distributed mode
