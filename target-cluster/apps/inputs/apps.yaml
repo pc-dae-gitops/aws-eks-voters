@@ -116,15 +116,16 @@ spec:
                   enabled: ${otelNewRelic:=true}
                 splunk:
                   enabled: ${otelSplunk:=true}
+                # The services on this cluster, targetDnsSuffix is only set on the kind cluster, whose collectors send here
                 victoriametrics:
-                  endpoint: https://victoria-metrics.${targetDnsSuffix}/insert/0/prometheus/api/v1/write # VMCluster's vminsert
+                  endpoint: http://vminsert-vm.victoria-metrics.svc:8480/insert/0/prometheus/api/v1/write # VMCluster's vminsert
                   enabled: ${otelVictoriaMetrics:=false}
-                # The same metrics as victoriametrics, sent to Mimir by a separate pipeline using OTLP
+                # The same metrics as victoriametrics, sent to Mimir by a separate pipeline using OTLP, the chart's
+                # default endpoint, http://mimir-gateway.mimir.svc/otlp
                 mimir:
-                  endpoint: https://mimir.${targetDnsSuffix}/otlp
                   enabled: ${otelMimir:=false}
                 loki:
-                  endpoint: https://loki.${targetDnsSuffix}/otlp
+                  endpoint: http://loki-gateway.loki.svc/otlp # The loki chart's distributed mode gateway
                   enabled: ${otelLoki:=false}
 
       - name: victoria-metrics
@@ -247,6 +248,7 @@ spec:
             chart: ./grafana/grafana
             values:
               datasources:
+                default: mimir # uid of Grafana's default data source
                 victoriametrics:
                   url: http://vmselect-vm.victoria-metrics.svc:8481/select/0/prometheus
                 mimir:

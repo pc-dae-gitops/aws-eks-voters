@@ -41,8 +41,10 @@ spec:
         config:
           # Only to the EKS cluster's VictoriaMetrics and Loki, not New Relic, to keep within its free data limit
           otelNewRelic: "true"
-          otelVictoriaMetrics: "false" # Make true after target cluster is deployed and its VictoriaMetrics is running, to avoid sending telemetry to a non-existent endpoint
-          otelLoki: "false" # Make true after target cluster is deployed and its Loki is running, to avoid sending telemetry to a non-existent endpoint
+          # To the EKS cluster's VictoriaMetrics, Mimir and Loki, through its ingress, set to false when it isn't deployed
+          otelVictoriaMetrics: "true"
+          otelMimir: "true"
+          otelLoki: "true"
           # No splunk app
           otelSplunk: "false"
           # kind-cluster.sh exposes kube-controller-manager and kube-scheduler's metrics
@@ -71,7 +73,7 @@ spec:
                 splunk:
                   enabled: ${otelSplunk:=true}
                 victoriametrics:
-                  endpoint: https://victoria-metrics.${targetDnsSuffix}/api/v1/write
+                  endpoint: https://victoria-metrics.${targetDnsSuffix}/insert/0/prometheus/api/v1/write # The EKS VMCluster's vminsert
                   enabled: ${otelVictoriaMetrics:=false}
                 loki:
                   endpoint: https://loki.${targetDnsSuffix}/otlp
@@ -114,7 +116,14 @@ spec:
                   enabled: ${otelSplunk:=true}
                 victoriametrics:
                   enabled: ${otelVictoriaMetrics:=false}
-                  endpoint: https://victoria-metrics.${targetDnsSuffix}/api/v1/write
+                  endpoint: https://victoria-metrics.${targetDnsSuffix}/insert/0/prometheus/api/v1/write # The EKS VMCluster's vminsert
+                  tls:
+                    caConfigMap: local-ca
+                    caKey: CA.cer
+                # The same metrics as victoriametrics, sent to the EKS cluster's Mimir using OTLP
+                mimir:
+                  enabled: ${otelMimir:=false}
+                  endpoint: https://mimir.${targetDnsSuffix}/otlp
                   tls:
                     caConfigMap: local-ca
                     caKey: CA.cer
