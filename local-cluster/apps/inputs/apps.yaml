@@ -228,8 +228,5 @@ spec:
           - name: consul
             chart: ./local-cluster/apps/consul/chart
             values:
-              global:
-                openshift:
-                  enabled: true
               server:
-                storgageClass: ${storageClass}
+                storageClass: ${storageClass}
