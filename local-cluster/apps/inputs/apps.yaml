@@ -36,7 +36,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: gateway-gomemlimit
+          sourceBranch: mimir-scalable
           sourceSecret: observability-git-token
         config:
           # Only to the EKS cluster's VictoriaMetrics and Loki, not New Relic, to keep within its free data limit
