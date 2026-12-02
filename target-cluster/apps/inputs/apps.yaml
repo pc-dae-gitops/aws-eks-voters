@@ -107,6 +107,13 @@ spec:
           - name: otel-gateway
             chart: ./otel/gateway/collector
             values:
+              # Room to replay its persistent sending queues' backlog, e.g. after the targets were unreachable, the
+              # chart's computed limit is 1Gi
+              resources:
+                requests:
+                  memory: 1Gi
+                limits:
+                  memory: 3Gi
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}
               clusterName: ${clusterName}${suffix:=}
