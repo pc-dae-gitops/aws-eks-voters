@@ -14,7 +14,7 @@ data:
   node_instance_types: "t3.large"
   node_min_size: "2"
   node_max_size: "6"
-  node_desired_size: "5"
+  node_desired_size: "6"
   # The latest when the cluster was created, kept when setup.sh --target eks is run again. Change it and commit and
   # push this file to replace the nodes with a newer AMI, see eks-ami.sh
   node_ami_release_version: "1.36.4-20261012"
