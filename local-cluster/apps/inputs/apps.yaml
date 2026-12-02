@@ -167,7 +167,7 @@ spec:
               githubConfigUrl: https://github.com/pc-dae/observability
               githubConfigSecret: pc-dae-observability-gha
               runnerScaleSetName: pc-dae-observability-runners
-              minRunners: 2
+              minRunners: 0 # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
               storageClass: ${storageClass}
@@ -193,7 +193,7 @@ spec:
               githubConfigUrl: https://github.com/pc-dae-voters/voters
               githubConfigSecret: pc-dae-voters-voters-gha
               runnerScaleSetName: pc-dae-voters-voters-runners
-              minRunners: 2
+              minRunners: 0 # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
               storageClass: ${storageClass}
@@ -218,7 +218,7 @@ spec:
               githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
               githubConfigSecret: pc-dae-gitops-mac-k8s-gha
               runnerScaleSetName: pc-dae-gitops-mac-k8s-runners
-              minRunners: 2
+              minRunners: 0 # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
               storageClass: ${storageClass}
