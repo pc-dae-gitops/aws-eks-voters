@@ -23,12 +23,12 @@ spec:
           votersPeople: "1000"
           # The voters-db, voters-api and voters-loader images' tag, the tag bin/build-images.sh pushed, by default
           # the voters-api version in voters-api/pom.xml, or its --tag
-          votersImageTag: "0.0.2"
+          votersImageTag: "0.0.3"
         secrets:
           # Only used when the database's data volume is initialised
           voters-db:
             PGPASSWORD: ${VOTERS_PGPASSWORD}
-            # The API's admin user's password, only used when the user is added
+            # The API's admin user's password, it always wins, see the voters repository's voters-api/README.md
             ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
 
       # Sends the kind cluster's telemetry to the EKS cluster's victoria-metrics and loki apps, see
