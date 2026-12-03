@@ -21,7 +21,9 @@ spec:
         config:
           # The number of people the voters-loader Job generates
           votersPeople: "1000"
-          votersImageTag: "0.0.1"
+          # The voters-db, voters-api and voters-loader images' tag, the tag bin/build-images.sh pushed, by default
+          # the voters-api version in voters-api/pom.xml, or its --tag
+          votersImageTag: "0.0.2"
         secrets:
           # Only used when the database's data volume is initialised
           voters-db:

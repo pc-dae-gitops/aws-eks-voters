@@ -28,7 +28,9 @@ spec:
             - core-eks
         config:
           votersRegistry: docker.io/paulcarltondae
-          votersImageTag: "0.0.1"
+          # The voters-api image's tag, the tag bin/build-images.sh pushed, by default the voters-api version in
+          # voters-api/pom.xml, or its --tag
+          votersImageTag: "0.0.2"
         secrets:
           voters-db:
             PGPASSWORD: ${VOTERS_PGPASSWORD}
