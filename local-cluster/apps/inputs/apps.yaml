@@ -28,6 +28,8 @@ spec:
           # Only used when the database's data volume is initialised
           voters-db:
             PGPASSWORD: ${VOTERS_PGPASSWORD}
+            # The API's admin user's password, only used when the user is added
+            ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
 
       # Sends the kind cluster's telemetry to the EKS cluster's victoria-metrics and loki apps, see
       # target-cluster/apps/inputs/apps.yaml. targetDnsSuffix is the EKS cluster's ingress domain, the EKS cluster's

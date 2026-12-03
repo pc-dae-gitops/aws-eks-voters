@@ -34,6 +34,8 @@ spec:
         secrets:
           voters-db:
             PGPASSWORD: ${VOTERS_PGPASSWORD}
+            # The API's admin user's password, only used when the user is added
+            ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
           # The infrastructure's Terraform variables, the RDS database's password
           tf-vars:
             db_password: ${VOTERS_PGPASSWORD}
