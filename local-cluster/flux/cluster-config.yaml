@@ -12,7 +12,7 @@ data:
   ingressClassName: "nginx"
   clusterName: "k8s-paul-carlton-pauls-macbook-air"
   dnsSuffix: "kubernetes.local.internal"
-  clusterIP: "10.96.145.53"
+  clusterIP: ""
   scmType: "github"
   registry: "paulcalrtondae"
   GitHubServer: "github.com"
