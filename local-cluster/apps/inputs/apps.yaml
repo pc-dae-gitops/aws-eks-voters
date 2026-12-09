@@ -43,9 +43,10 @@ spec:
           sourceBranch: mimir-scalable
           sourceSecret: observability-git-token
         config:
-          # Only to the EKS cluster's VictoriaMetrics and Loki, not New Relic, to keep within its free data limit
-          otelNewRelic: "true"
-          # To the EKS cluster's VictoriaMetrics, Mimir and Loki, through its ingress, set to false when it isn't deployed
+          # Only to the EKS cluster's Mimir and Loki, not New Relic, to keep within its free data limit
+          otelNewRelic: "false"
+          # The node and cluster collectors' victoriametrics target sends their Prometheus format metrics to the gateway,
+          # which writes them to the EKS cluster's Mimir, the gateway's victoriametrics target is off below
           otelVictoriaMetrics: "true"
           otelMimir: "true"
           otelLoki: "true"
@@ -119,7 +120,7 @@ spec:
                 splunk:
                   enabled: ${otelSplunk:=true}
                 victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
+                  enabled: false # Mimir and Loki only
                   endpoint: https://victoria-metrics.${targetDnsSuffix}/insert/0/prometheus/api/v1/write # The EKS VMCluster's vminsert
                   tls:
                     caConfigMap: local-ca
@@ -137,6 +138,15 @@ spec:
                   tls:
                     caConfigMap: local-ca
                     caKey: CA.cer
+              # The synthetic prober's endpoint, see the EKS cluster's synthetic-prober app, which finds this cluster in
+              # the EKS cluster's Mimir
+              canary: true
+              canaryIngress:
+                host: otel-gateway-metrics.${dnsSuffix}
+                className: ${ingressClassName}
+                annotations:
+                  cert-manager.io/cluster-issuer: local-ca-issuer
+                tlsSecretName: otel-gateway-metrics-tls
 
       - name: arc-controller
         namespace: arc-system

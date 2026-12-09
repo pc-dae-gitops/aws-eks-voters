@@ -49,6 +49,10 @@ spec:
           sourceBranch: mimir-scalable
           sourceSecret: observability-git-token
         config:
+          # Only to Loki and Mimir, the gateway's victoriametrics target is off below
+          otelNewRelic: "false"
+          # The node and cluster collectors' victoriametrics target sends their Prometheus format metrics to the gateway,
+          # which writes them to Mimir
           otelVictoriaMetrics: "true"
           otelLoki: "true"
           otelMimir: "true"
@@ -130,7 +134,7 @@ spec:
                 # The services on this cluster, targetDnsSuffix is only set on the kind cluster, whose collectors send here
                 victoriametrics:
                   endpoint: http://vminsert-vm.victoria-metrics.svc:8480/insert/0/prometheus/api/v1/write # VMCluster's vminsert
-                  enabled: ${otelVictoriaMetrics:=false}
+                  enabled: false # Loki and Mimir only
                 # The same metrics as victoriametrics, sent to Mimir by a separate pipeline using OTLP, the chart's
                 # default endpoint, http://mimir-gateway.mimir.svc/otlp
                 mimir:
@@ -138,6 +142,14 @@ spec:
                 loki:
                   endpoint: http://loki-gateway.loki.svc/otlp # The loki chart's distributed mode gateway
                   enabled: ${otelLoki:=false}
+              # The synthetic prober's endpoint, it probes the gateway through this ingress, see the synthetic-prober app
+              canary: true
+              canaryIngress:
+                host: otel-gateway-metrics.${dnsSuffix}
+                className: ${ingressClassName}
+                annotations:
+                  cert-manager.io/cluster-issuer: local-ca-issuer
+                tlsSecretName: otel-gateway-metrics-tls
 
       - name: victoria-metrics
         namespace: victoria-metrics
@@ -284,6 +296,39 @@ spec:
                       hosts:
                         - grafana.${dnsSuffix}
 
+
+      # Probes the otel gateway of each cluster with canary enabled, found in Mimir, see the observability repository's
+      # synthetic/prober/README.md. The results are on Grafana's Synthetic Probes dashboard. The kind cluster's gateway
+      # isn't reachable from this cluster, so it shows amber unless its ingress is made reachable
+      - name: synthetic-prober
+        namespace: synthetic
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: mimir-scalable
+          sourceSecret: observability-git-token
+        secrets:
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+        releases:
+          - name: synthetic-prober
+            chart: ./synthetic/prober/chart
+            values:
+              discovery:
+                type: prometheus
+                prometheus:
+                  url: http://mimir-gateway.mimir.svc/prometheus
+              # The gateways' ingress certificates are issued by local-ca-issuer
+              customCA:
+                enabled: true
+                configMapName: ${vaultCaConfigMap}
+                key: ${vaultCaKey}
+              worker:
+                urlOverrides:
+                  ${clusterName}${suffix:=}: https://otel-gateway-metrics.${dnsSuffix}/v1/metrics
+                  k8s-paul-carlton-pauls-macbook-air: https://otel-gateway-metrics.kubernetes.local.internal/v1/metrics
 
       - name: arc-controller
         namespace: arc-system
