@@ -58,4 +58,4 @@ data:
   # Ingress domain of the target cluster created by setup.sh --target, e.g. eks, see target_dns_suffix in bin/lib.sh.
   # Used by the cluster's apps, e.g. otel sends the kind cluster's telemetry to the EKS cluster's VictoriaMetrics and
   # Loki. Empty until the target cluster's ingress domain is set
-  targetDnsSuffix: "108.132.205.195.sslip.io"
+  targetDnsSuffix: "54.247.24.213.sslip.io"
