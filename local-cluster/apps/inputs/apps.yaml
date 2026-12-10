@@ -7,9 +7,10 @@ spec:
   type: Static
   defaultValues:
     apps:
-      # The voters database, API and web UI, with a subset of the data, from the voters repository's deploy/kind folder,
-      # see its README.md. Build the images and push them to the kind cluster's local registry first, using the voters
-      # repository's bin/build-images.sh. The API and web UI are at https://voters.${dnsSuffix}
+      # The voters database, API and web UI, the election manager and the simulator, with a subset of the data, from the
+      # voters repository's deploy/kind folder, see its README.md. Build the images and push them to the kind cluster's
+      # local registry first, using the voters repository's bin/build-images.sh. The API and web UI are at
+      # https://voters.${dnsSuffix}, the simulator at https://voters.${dnsSuffix}/simulator/
       - name: voters
         namespace: voters
         source:
@@ -21,9 +22,9 @@ spec:
         config:
           # The number of people the voters-loader Job generates
           votersPeople: "1000"
-          # The voters-db, voters-api and voters-loader images' tag, the tag bin/build-images.sh pushed, by default
-          # the voters-api version in voters-api/pom.xml, or its --tag
-          votersImageTag: "0.0.6"
+          # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
+          # voters-api/pom.xml, or its --tag
+          votersImageTag: "0.1.0"
         secrets:
           # Only used when the database's data volume is initialised
           voters-db:
