@@ -21,5 +21,5 @@ data:
   # By default this machine's public IP address when setup.sh --target eks was last run, see eks_target_env
   endpoint_public_access_cidrs: "95.148.181.254/32"
   owner_email: "paul.carlton@dae.mn"
-  tf_state_bucket: "tfstate-389226935798-eu-west-1-voters"
+  tf_state_bucket: "tfstate-499395681035-eu-west-1-voters"
   tf_lock_table: "tfstate-lock-voters"
