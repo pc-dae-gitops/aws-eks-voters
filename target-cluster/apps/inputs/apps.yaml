@@ -113,7 +113,8 @@ spec:
                 vmstorage: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmstorage, port: 8482}
                 vminsert: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vminsert, port: 8480}
                 vmselect: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmselect, port: 8481}
-                mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/name, podLabelValue: mimir, port: 8080}
+                # Mimir's components, not its nginx gateway, which has no /metrics. podLabelValue is a regex
+                mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/component, podLabelValue: "compactor|distributor|ingester|querier|query-frontend|query-scheduler|store-gateway|ruler|alertmanager|overrides-exporter", port: 8080}
           - name: otel-gateway
             chart: ./otel/gateway/collector
             values:
