@@ -50,6 +50,13 @@ spec:
           sourceGitHubRepo: observability
           sourceBranch: mimir-scalable
           sourceSecret: observability-git-token
+        # The host collector test VMs, a RHEL and a Windows instance in this cluster's VPC, which send to the
+        # otel-forwarder release below, and their deployment, see the observability repository's otel/host/README.md
+        infra:
+          path: otel/host/infra/aws/flux
+          # tofu-controller
+          dependsOn:
+            - core-eks
         config:
           # Only to Loki and Mimir, the gateway's victoriametrics target is off below
           otelNewRelic: "false"
@@ -153,6 +160,51 @@ spec:
                 annotations:
                   cert-manager.io/cluster-issuer: local-ca-issuer
                 tlsSecretName: otel-gateway-metrics-tls
+          # Receives from the host collector test VMs, at otel-forwarder-<name>.${dnsSuffix}, and writes to this cluster's
+          # Mimir and Loki, and its own metrics, there is no New Relic target for the gateway to send them to
+          - name: otel-forwarder
+            chart: ./otel/forwarder/collector
+            values:
+              otelNamespace: ${nameSpace}
+              clusterType: ${clusterType}
+              clusterName: ${clusterName}${suffix:=}
+              mceDnsSuffix: ${dnsSuffix}
+              replicas: 1
+              selfMetrics:
+                toGateway: false
+              targets:
+                newrelic:
+                  enabled: false
+                splunk:
+                  enabled: false
+                victoriametrics:
+                  enabled: false
+                mimir:
+                  enabled: true
+                  endpoint: http://mimir-gateway.mimir.svc/otlp
+                loki:
+                  enabled: true
+                  endpoint: http://loki-gateway.loki.svc/otlp
+              ingress:
+                className: ${ingressClassName}
+                annotations:
+                  cert-manager.io/cluster-issuer: local-ca-issuer
+              # Small persistent queues, for the test VMs
+              logs:
+                storage:
+                  size: 2Gi
+                loki:
+                  storage:
+                    size: 2Gi
+              metrics:
+                storage:
+                  size: 2Gi
+                mimir:
+                  storage:
+                    size: 2Gi
+                victoriametrics:
+                  storage:
+                    size: 2Gi
 
       - name: victoria-metrics
         namespace: victoria-metrics
