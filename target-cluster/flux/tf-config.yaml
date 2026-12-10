@@ -11,7 +11,7 @@ metadata:
 data:
   region: "eu-west-1"
   eks_cluster_name: "voters"
-  tf_state_bucket: "tfstate-389226935798-eu-west-1-voters"
+  tf_state_bucket: "tfstate-499395681035-eu-west-1-voters"
   tf_lock_table: "tfstate-lock-voters"
   owner_email: "paul.carlton@dae.mn"
   # Comma separated CIDR blocks allowed to SSH to VMs, the same as the ingress load balancer's, default this machine's
@@ -20,5 +20,5 @@ data:
   # The ingress domain's private hosted zone, associate an application's VPC with it, using
   # aws_route53_zone_association, so the ingress host names resolve to the load balancer's private IP addresses in it.
   # The VPC must be peered with the EKS cluster's, setup.sh allows peered VPCs to reach the load balancer
-  ingress_private_zone_id: "Z0032473HCJ54LRE1YX1"
-  ingress_domain: "108.132.205.195.sslip.io"
+  ingress_private_zone_id: "Z08738731DIVE5K9B5XW2"
+  ingress_domain: "54.247.24.213.sslip.io"

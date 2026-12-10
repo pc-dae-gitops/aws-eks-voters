@@ -11,8 +11,8 @@ data:
   storageClass: "ebs-csi-default-sc"
   ingressClassName: "nginx"
   clusterName: "voters"
-  dnsSuffix: "108.132.205.195.sslip.io"
-  clusterIP: "172.20.42.191"
+  dnsSuffix: "54.247.24.213.sslip.io"
+  clusterIP: ""
   scmType: "github"
   registry: "paulcalrtondae"
   GitHubServer: "github.com"
@@ -23,7 +23,7 @@ data:
   globalGitHubRepo: "mac-k8s"
   globalGitHubBranch: "main"
   userEmail: "paul.carlton@dae.mn"
-  vault_url: "https://vault.108.132.205.195.sslip.io"
+  vault_url: "https://vault.54.247.24.213.sslip.io"
   vaultCaConfigMap: "local-ca"
   vaultCaKey: "CA.cer"
   # Vault used by the External Secrets SecretStores, the in-cluster vault unless EXTERNAL_VAULT is set, see
@@ -49,12 +49,12 @@ data:
   # EKS clusters, the CIDR blocks of the VPC and VPCs peered with it, also allowed when ingressSourceRanges is set. In
   # them the ingress domain resolves to the load balancer's private IP addresses, see eks_ingress_private_dns in
   # bin/lib.sh. Not allowed to SSH to VMs, ssh_cidrs is ingressSourceRanges
-  ingressVpcSourceRanges: "10.0.0.0/16,10.1.0.0/16"
+  ingressVpcSourceRanges: "10.0.0.0/16"
   # EKS clusters, the ingress load balancer's Elastic IP addresses and the AWS Load Balancer Controller's settings, see
   # eks_ingress_env in bin/lib.sh
-  ingressEipAllocations: "eipalloc-0ecb2dd914342fc64,eipalloc-039d046c7c52fdd2e,eipalloc-0d8d87199e95dd16f"
+  ingressEipAllocations: "eipalloc-0597f749a8aabf6a8,eipalloc-0d7c726ecc8aace84,eipalloc-0465fd40a16c07b79"
   awsRegion: "eu-west-1"
-  awsVpcId: "vpc-04e9e24ce5f8a5f26"
+  awsVpcId: "vpc-035d057c8d300f33a"
   # Ingress domain of the target cluster created by setup.sh --target, e.g. eks, see target_dns_suffix in bin/lib.sh.
   # Used by the cluster's apps, e.g. otel sends the kind cluster's telemetry to the EKS cluster's VictoriaMetrics and
   # Loki. Empty until the target cluster's ingress domain is set
