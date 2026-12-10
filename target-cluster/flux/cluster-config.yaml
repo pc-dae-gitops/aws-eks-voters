@@ -12,7 +12,7 @@ data:
   ingressClassName: "nginx"
   clusterName: "voters"
   dnsSuffix: "54.247.24.213.sslip.io"
-  clusterIP: ""
+  clusterIP: "172.20.97.180"
   scmType: "github"
   registry: "paulcalrtondae"
   GitHubServer: "github.com"
