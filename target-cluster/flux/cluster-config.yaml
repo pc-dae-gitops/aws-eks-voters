@@ -49,7 +49,7 @@ data:
   # EKS clusters, the CIDR blocks of the VPC and VPCs peered with it, also allowed when ingressSourceRanges is set. In
   # them the ingress domain resolves to the load balancer's private IP addresses, see eks_ingress_private_dns in
   # bin/lib.sh. Not allowed to SSH to VMs, ssh_cidrs is ingressSourceRanges
-  ingressVpcSourceRanges: "10.0.0.0/16"
+  ingressVpcSourceRanges: "10.0.0.0/16,10.1.0.0/16"
   # EKS clusters, the ingress load balancer's Elastic IP addresses and the AWS Load Balancer Controller's settings, see
   # eks_ingress_env in bin/lib.sh
   ingressEipAllocations: "eipalloc-0597f749a8aabf6a8,eipalloc-0d7c726ecc8aace84,eipalloc-0465fd40a16c07b79"
