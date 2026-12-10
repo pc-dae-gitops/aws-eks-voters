@@ -11,8 +11,10 @@ spec:
       # repository's deploy/eks folder, and its AWS infrastructure, the Terraform objects in its infra/aws/flux folder,
       # applied by tofu-controller from the same branch, see the mac-k8s README's App infrastructure. The database is
       # RDS, at voters-db.${dnsSuffix}, loaded by the voters repository's bin/setup-aws.sh. Its password is
-      # VOTERS_PGPASSWORD, set it in your bash profile, RDS doesn't allow /, @, " or spaces. The voters-api image is on
-      # Docker Hub, pushed by the voters repository's bin/build-images.sh
+      # VOTERS_PGPASSWORD, set it in your bash profile, RDS doesn't allow /, @, " or spaces. The app also runs the
+      # election manager and the simulator, at https://voters.${dnsSuffix}/simulator/. The voters-api,
+      # voters-election-manager, voters-sim-engine and voters-sim-api images are on Docker Hub, pushed by the voters
+      # repository's bin/build-images.sh
       - name: voters
         namespace: voters
         source:
@@ -28,9 +30,9 @@ spec:
             - core-eks
         config:
           votersRegistry: docker.io/paulcarltondae
-          # The voters-api image's tag, the tag bin/build-images.sh pushed, by default the voters-api version in
+          # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
           # voters-api/pom.xml, or its --tag
-          votersImageTag: "0.0.6"
+          votersImageTag: "0.1.0"
         secrets:
           voters-db:
             PGPASSWORD: ${VOTERS_PGPASSWORD}
