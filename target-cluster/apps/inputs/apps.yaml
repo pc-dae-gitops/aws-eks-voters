@@ -32,7 +32,7 @@ spec:
           votersRegistry: docker.io/paulcarltondae
           # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
           # voters-api/pom.xml, or its --tag
-          votersImageTag: "0.1.0"
+          votersImageTag: "0.1.1"
         secrets:
           voters-db:
             PGPASSWORD: ${VOTERS_PGPASSWORD}
