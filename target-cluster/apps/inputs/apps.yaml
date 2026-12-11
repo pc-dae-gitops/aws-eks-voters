@@ -21,7 +21,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae-voters
           sourceGitHubRepo: voters
-          sourceBranch: main
+          sourceBranch: feature/simulator-voters-api
           sourcePath: deploy/eks
         infra:
           path: infra/aws/flux
