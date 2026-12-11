@@ -21,7 +21,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae-voters
           sourceGitHubRepo: voters
-          sourceBranch: feature/voters-api-crud-ui-cli
+          sourceBranch: main
           sourcePath: deploy/eks
         infra:
           path: infra/aws/flux
@@ -48,7 +48,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: mimir-scalable
+          sourceBranch: main
           sourceSecret: observability-git-token
         # The host collector test VMs, a RHEL and a Windows instance in this cluster's VPC, which send to the
         # otel-forwarder release below, and their deployment, see the observability repository's otel/host/README.md
@@ -212,7 +212,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: mimir-scalable
+          sourceBranch: main
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -245,7 +245,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: mimir-scalable
+          sourceBranch: main
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -281,7 +281,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: mimir-scalable
+          sourceBranch: main
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -315,7 +315,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: mimir-scalable
+          sourceBranch: main
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:
@@ -361,7 +361,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: mimir-scalable
+          sourceBranch: main
           sourceSecret: observability-git-token
         secrets:
           observability-git-token:

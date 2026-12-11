@@ -17,7 +17,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae-voters
           sourceGitHubRepo: voters
-          sourceBranch: feature/voters-api-crud-ui-cli
+          sourceBranch: main
           sourcePath: deploy/kind
         config:
           # The number of people the voters-loader Job generates
@@ -41,7 +41,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
-          sourceBranch: mimir-scalable
+          sourceBranch: main
           sourceSecret: observability-git-token
         config:
           # Only to the EKS cluster's Mimir and Loki, not New Relic, to keep within its free data limit
