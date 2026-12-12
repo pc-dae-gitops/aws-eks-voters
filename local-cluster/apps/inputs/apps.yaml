@@ -236,9 +236,174 @@ spec:
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
-      # No Claude agent runners, the EKS cluster runs them, see target-cluster/apps/inputs/apps.yaml. A repository's
-      # claude-<owner>-<repository> runner scale set may only run in one cluster, add them here, from the EKS cluster's
-      # apps.yaml, with the kind registry's runnerImage and region local, only if the EKS cluster isn't configured
+      # Claude agent runners, one runner scale set per repository, claude-<owner>-<repository>, the name the repository's
+      # Claude agent workflow runs on, see the Claude agent section of pc-dae-gitops/mac-k8s's README. Only one cluster
+      # may run a repository's scale set. They run here, not on the EKS cluster, while the EKS cluster's AWS account is
+      # over budget and inaccessible, move them back to target-cluster's apps.yaml, with the Docker Hub runnerImage and
+      # region aws, when it is available again.
+      # The runners can read the whole cluster, except secrets, and get the Claude Code OAuth token, which deploy-apps.sh
+      # writes to this cluster's Vault from CLAUDE_CODE_OAUTH_TOKEN. They use claude-runner-sa, not arc-runner-sa, which
+      # can read the app's Vault secrets
+
+      - name: claude-pc-dae-observability
+        namespace: claude-pc-dae-observability
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-observability-claude-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-observability-claude-gha
+              runnerScaleSetName: claude-pc-dae-observability
+              minRunners: 0
+              maxRunners: 3
+              region: local
+              runnerImage: localhost:5001/arc-runner:0.2.0
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                serviceAccountName: claude-runner-sa
+                jobPodRbac: false
+                envFromSecrets:
+                  - claude-code-oauth-token
+                extraEnv:
+                  - name: CLAUDE_AGENT_CLUSTER
+                    value: ${clusterName}
+                  - name: CLAUDE_AGENT_CONFIG_REPO
+                    value: ${GitHubOrg}/${GitHubRepo}
+              clusterReader:
+                enabled: true
+
+      - name: claude-pc-dae-voters-voters
+        namespace: claude-pc-dae-voters-voters
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-voters-voters-claude-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-voters/voters
+              githubConfigSecret: pc-dae-voters-voters-claude-gha
+              runnerScaleSetName: claude-pc-dae-voters-voters
+              minRunners: 0
+              maxRunners: 3
+              region: local
+              runnerImage: localhost:5001/arc-runner:0.2.0
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                serviceAccountName: claude-runner-sa
+                jobPodRbac: false
+                envFromSecrets:
+                  - claude-code-oauth-token
+                extraEnv:
+                  - name: CLAUDE_AGENT_CLUSTER
+                    value: ${clusterName}
+                  - name: CLAUDE_AGENT_CONFIG_REPO
+                    value: ${GitHubOrg}/${GitHubRepo}
+              clusterReader:
+                enabled: true
+
+      - name: claude-pc-dae-gitops-mac-k8s
+        namespace: claude-pc-dae-gitops-mac-k8s
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-mac-k8s-claude-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
+              githubConfigSecret: pc-dae-gitops-mac-k8s-claude-gha
+              runnerScaleSetName: claude-pc-dae-gitops-mac-k8s
+              minRunners: 0
+              maxRunners: 3
+              region: local
+              runnerImage: localhost:5001/arc-runner:0.2.0
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                serviceAccountName: claude-runner-sa
+                jobPodRbac: false
+                envFromSecrets:
+                  - claude-code-oauth-token
+                extraEnv:
+                  - name: CLAUDE_AGENT_CLUSTER
+                    value: ${clusterName}
+                  - name: CLAUDE_AGENT_CONFIG_REPO
+                    value: ${GitHubOrg}/${GitHubRepo}
+              clusterReader:
+                enabled: true
+
+      - name: claude-pc-dae-gitops-aws-eks-voters
+        namespace: claude-pc-dae-gitops-aws-eks-voters
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-aws-eks-voters-claude-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/aws-eks-voters
+              githubConfigSecret: pc-dae-gitops-aws-eks-voters-claude-gha
+              runnerScaleSetName: claude-pc-dae-gitops-aws-eks-voters
+              minRunners: 0
+              maxRunners: 3
+              region: local
+              runnerImage: localhost:5001/arc-runner:0.2.0
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                serviceAccountName: claude-runner-sa
+                jobPodRbac: false
+                envFromSecrets:
+                  - claude-code-oauth-token
+                extraEnv:
+                  - name: CLAUDE_AGENT_CLUSTER
+                    value: ${clusterName}
+                  - name: CLAUDE_AGENT_CONFIG_REPO
+                    value: ${GitHubOrg}/${GitHubRepo}
+              clusterReader:
+                enabled: true
 
       - name: consul
         namespace: consul
