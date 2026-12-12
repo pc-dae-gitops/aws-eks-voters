@@ -389,7 +389,6 @@ spec:
         namespace: arc-system
         source:
           sourceSecret: gitops-read
-          sourceBranch: external-vault-arc-runners
         secrets:
           gitops-read:
             username: git
@@ -402,7 +401,6 @@ spec:
         namespace: arc-pc-dae-observability-runners
         source:
           sourceSecret: gitops-read
-          sourceBranch: external-vault-arc-runners
         secrets:
           arc-runners/pc-dae-observability-gha:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
@@ -429,7 +427,6 @@ spec:
         namespace: arc-pc-dae-voters-voters-runners
         source:
           sourceSecret: gitops-read
-          sourceBranch: external-vault-arc-runners
         secrets:
           arc-runners/pc-dae-voters-voters-gha:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
@@ -456,7 +453,6 @@ spec:
         namespace: arc-pc-dae-gitops-mac-k8s-runners
         source:
           sourceSecret: gitops-read
-          sourceBranch: external-vault-arc-runners
         secrets:
           arc-runners/pc-dae-gitops-mac-k8s-gha:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
@@ -650,7 +646,6 @@ spec:
         namespace: consul
         source:
           sourceSecret: gitops-read
-          sourceBranch: external-vault-arc-runners
         secrets:
           gitops-read:
             username: git
