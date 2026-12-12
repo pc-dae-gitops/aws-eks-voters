@@ -239,6 +239,10 @@ spec:
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
+      # No Claude agent runners, the EKS cluster runs them, see target-cluster/apps/inputs/apps.yaml. A repository's
+      # claude-<owner>-<repository> runner scale set may only run in one cluster, add them here, from the EKS cluster's
+      # apps.yaml, with the kind registry's runnerImage and region local, only if the EKS cluster isn't configured
+
       - name: consul
         namespace: consul
         source:
