@@ -156,7 +156,7 @@ The AWS credentials used by tofu-controller are in `creds/aws.sh`, which is not 
 
 ### Voters application
 
-The voters application is the `voters` app in `target-cluster/apps/inputs/apps.yaml` and `local-cluster/apps/inputs/apps.yaml`, from the [voters](https://github.com/pc-dae-voters/voters) repository's `feature/voters-api-crud-ui-cli` branch. Change the app's `sourceBranch` to use another branch, on the EKS cluster it is used for the infrastructure too.
+The voters application is the `voters` app in `target-cluster/apps/inputs/apps.yaml` and `local-cluster/apps/inputs/apps.yaml`, from the [voters](https://github.com/pc-dae-voters/voters) repository's `main` branch. Change the app's `sourceBranch` to use another branch, on the EKS cluster it is used for the infrastructure too.
 
 On the EKS cluster, the app's `infra` deploys its AWS infrastructure, its VPC, peered with the EKS cluster's, RDS PostgreSQL database, data volume and manager VM, the `Terraform` objects in the voters repository's `infra/aws/flux` folder, applied by tofu-controller. The mac-k8s apps ResourceSet creates the `voters` GitRepository and `voters-infra` Kustomization in `flux-system`, see the mac-k8s README's App infrastructure. The app deploys the API and web UI, at `https://voters.<ingress domain>`, and the `voters-debug` pod, with `psql`, using the database at `voters-db.<ingress domain>`, a CNAME in the ingress domain's private hosted zone. Its `voters-api` image is on Docker Hub, pushed by the voters repository's `bin/build-images.sh`. The data is not loaded by Flux, run the voters repository's `bin/setup-aws.sh`, which uploads the data to the manager VM and runs the loaders there, see the voters README.
 

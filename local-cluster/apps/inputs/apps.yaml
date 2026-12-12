@@ -17,7 +17,7 @@ spec:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae-voters
           sourceGitHubRepo: voters
-          sourceBranch: feature/simulator-voters-api
+          sourceBranch: main
           sourcePath: deploy/kind
         config:
           # The number of people the voters-loader Job generates
