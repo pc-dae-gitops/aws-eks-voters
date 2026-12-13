@@ -6,490 +6,495 @@ metadata:
 spec:
   type: Static
   defaultValues:
-    apps:
-      # The voters API and web UI, at https://voters.${dnsSuffix}, and the voters-debug pod, with psql, from the voters
-      # repository's deploy/eks folder, and its AWS infrastructure, the Terraform objects in its infra/aws/flux folder,
-      # applied by tofu-controller from the same branch, see the mac-k8s README's App infrastructure. The database is
-      # RDS, at voters-db.${dnsSuffix}, loaded by the voters repository's bin/setup-aws.sh. Its password is
-      # VOTERS_PGPASSWORD, set it in your bash profile, RDS doesn't allow /, @, " or spaces. The app also runs the
-      # election manager and the simulator, at https://voters.${dnsSuffix}/simulator/. The voters-api,
-      # voters-election-manager, voters-sim-engine and voters-sim-api images are on Docker Hub, pushed by the voters
-      # repository's bin/build-images.sh
-      - name: voters
-        namespace: voters
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae-voters
-          sourceGitHubRepo: voters
-          sourceBranch: main
-          sourcePath: deploy/eks
-        infra:
-          path: infra/aws/flux
-          # tofu-controller
-          dependsOn:
-            - core-eks
-        config:
-          votersRegistry: docker.io/paulcarltondae
-          # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
-          # voters-api/pom.xml, or its --tag
-          votersImageTag: "0.3.0"
-        secrets:
-          voters-db:
-            PGPASSWORD: ${VOTERS_PGPASSWORD}
-            # The API's admin user's password, it always wins, see the voters repository's voters-api/README.md
-            ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
-          # The infrastructure's Terraform variables, the RDS database's password
-          tf-vars:
-            db_password: ${VOTERS_PGPASSWORD}
+    # All the apps are commented out while the EKS cluster's AWS account is over budget and inaccessible, so its
+    # workloads stop. Removing an app doesn't remove its infrastructure, e.g. voters' RDS database and VM, or the otel
+    # host VMs, see the mac-k8s apps ResourceSet. To restore them, replace "apps: []" with the commented out "apps:"
+    # and remove the leading # from the lines below it
+    apps: []
+#    apps:
+#      # The voters API and web UI, at https://voters.${dnsSuffix}, and the voters-debug pod, with psql, from the voters
+#      # repository's deploy/eks folder, and its AWS infrastructure, the Terraform objects in its infra/aws/flux folder,
+#      # applied by tofu-controller from the same branch, see the mac-k8s README's App infrastructure. The database is
+#      # RDS, at voters-db.${dnsSuffix}, loaded by the voters repository's bin/setup-aws.sh. Its password is
+#      # VOTERS_PGPASSWORD, set it in your bash profile, RDS doesn't allow /, @, " or spaces. The app also runs the
+#      # election manager and the simulator, at https://voters.${dnsSuffix}/simulator/. The voters-api,
+#      # voters-election-manager, voters-sim-engine and voters-sim-api images are on Docker Hub, pushed by the voters
+#      # repository's bin/build-images.sh
+#      - name: voters
+#        namespace: voters
+#        source:
+#          sourceGitServer: github.com
+#          sourceGitHubOrg: pc-dae-voters
+#          sourceGitHubRepo: voters
+#          sourceBranch: main
+#          sourcePath: deploy/eks
+#        infra:
+#          path: infra/aws/flux
+#          # tofu-controller
+#          dependsOn:
+#            - core-eks
+#        config:
+#          votersRegistry: docker.io/paulcarltondae
+#          # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
+#          # voters-api/pom.xml, or its --tag
+#          votersImageTag: "0.3.0"
+#        secrets:
+#          voters-db:
+#            PGPASSWORD: ${VOTERS_PGPASSWORD}
+#            # The API's admin user's password, it always wins, see the voters repository's voters-api/README.md
+#            ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
+#          # The infrastructure's Terraform variables, the RDS database's password
+#          tf-vars:
+#            db_password: ${VOTERS_PGPASSWORD}
 
-      - name: otel
-        namespace: otel
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        # The host collector test VMs, a RHEL and a Windows instance in this cluster's VPC, which send to the
-        # otel-forwarder release below, and their deployment, see the observability repository's otel/host/README.md
-        infra:
-          path: otel/host/infra/aws/flux
-          # tofu-controller
-          dependsOn:
-            - core-eks
-        config:
-          # Only to Loki and Mimir, the gateway's victoriametrics target is off below
-          otelNewRelic: "false"
-          # The node and cluster collectors' victoriametrics target sends their Prometheus format metrics to the gateway,
-          # which writes them to Mimir
-          otelVictoriaMetrics: "true"
-          otelLoki: "true"
-          otelMimir: "true"
-          # No splunk app on the EKS cluster
-          otelSplunk: "false"
-          # EKS manages kube-controller-manager and kube-scheduler, they can't be scraped
-          otelControlPlaneComponents: "false"
-        secrets:
-          splunk-hec-token:
-            hecToken: ${SPLUNK_HEC_TOKEN}
-          newrelic-key:
-            licenseKey: ${NEWRELIC_LICENSE_KEY}
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: otel-node
-            chart: ./otel/node/collector
-            values:
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
-                loki:
-                  enabled: ${otelLoki:=false}
-          - name: otel-cluster
-            chart: ./otel/cluster/collector
-            values:
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
-                loki:
-                  enabled: ${otelLoki:=false}
-              platforms:
-                kubernetes:
-                  controlPlaneComponents: ${otelControlPlaneComponents:=false}
-              # VictoriaMetrics runs as a VMCluster, and Mimir, see the observability repository's otel README
-              backends:
-                victoria-metrics:
-                  enabled: false
-                vmstorage: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmstorage, port: 8482}
-                vminsert: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vminsert, port: 8480}
-                vmselect: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmselect, port: 8481}
-                # Mimir's components, not its nginx gateway, which has no /metrics. podLabelValue is a regex
-                mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/component, podLabelValue: "compactor|distributor|ingester|querier|query-frontend|query-scheduler|store-gateway|ruler|alertmanager|overrides-exporter", port: 8080}
-          - name: otel-gateway
-            chart: ./otel/gateway/collector
-            values:
-              # Room to replay its persistent sending queues' backlog, e.g. after the targets were unreachable, the
-              # chart's computed limit is 1Gi
-              resources:
-                requests:
-                  memory: 1Gi
-                limits:
-                  memory: 3Gi
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                # The services on this cluster, targetDnsSuffix is only set on the kind cluster, whose collectors send here
-                victoriametrics:
-                  endpoint: http://vminsert-vm.victoria-metrics.svc:8480/insert/0/prometheus/api/v1/write # VMCluster's vminsert
-                  enabled: false # Loki and Mimir only
-                # The same metrics as victoriametrics, sent to Mimir by a separate pipeline using OTLP, the chart's
-                # default endpoint, http://mimir-gateway.mimir.svc/otlp
-                mimir:
-                  enabled: ${otelMimir:=false}
-                loki:
-                  endpoint: http://loki-gateway.loki.svc/otlp # The loki chart's distributed mode gateway
-                  enabled: ${otelLoki:=false}
-              # The synthetic prober's endpoint, it probes the gateway through this ingress, see the synthetic-prober app
-              canary: true
-              canaryIngress:
-                host: otel-gateway-metrics.${dnsSuffix}
-                className: ${ingressClassName}
-                annotations:
-                  cert-manager.io/cluster-issuer: local-ca-issuer
-                tlsSecretName: otel-gateway-metrics-tls
-          # Receives from the host collector test VMs, at otel-forwarder-<name>.${dnsSuffix}, and writes to this cluster's
-          # Mimir and Loki, and its own metrics, there is no New Relic target for the gateway to send them to
-          - name: otel-forwarder
-            chart: ./otel/forwarder/collector
-            values:
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              mceDnsSuffix: ${dnsSuffix}
-              replicas: 1
-              selfMetrics:
-                toGateway: false
-              targets:
-                newrelic:
-                  enabled: false
-                splunk:
-                  enabled: false
-                victoriametrics:
-                  enabled: false
-                mimir:
-                  enabled: true
-                  endpoint: http://mimir-gateway.mimir.svc/otlp
-                loki:
-                  enabled: true
-                  endpoint: http://loki-gateway.loki.svc/otlp
-              ingress:
-                className: ${ingressClassName}
-                annotations:
-                  cert-manager.io/cluster-issuer: local-ca-issuer
-              # Small persistent queues, for the test VMs
-              logs:
-                storage:
-                  size: 2Gi
-                loki:
-                  storage:
-                    size: 2Gi
-              metrics:
-                storage:
-                  size: 2Gi
-                mimir:
-                  storage:
-                    size: 2Gi
-                victoriametrics:
-                  storage:
-                    size: 2Gi
+#      - name: otel
+#        namespace: otel
+#        source:
+#          sourceGitServer: github.com
+#          sourceGitHubOrg: pc-dae
+#          sourceGitHubRepo: observability
+#          sourceBranch: main
+#          sourceSecret: observability-git-token
+#        # The host collector test VMs, a RHEL and a Windows instance in this cluster's VPC, which send to the
+#        # otel-forwarder release below, and their deployment, see the observability repository's otel/host/README.md
+#        infra:
+#          path: otel/host/infra/aws/flux
+#          # tofu-controller
+#          dependsOn:
+#            - core-eks
+#        config:
+#          # Only to Loki and Mimir, the gateway's victoriametrics target is off below
+#          otelNewRelic: "false"
+#          # The node and cluster collectors' victoriametrics target sends their Prometheus format metrics to the gateway,
+#          # which writes them to Mimir
+#          otelVictoriaMetrics: "true"
+#          otelLoki: "true"
+#          otelMimir: "true"
+#          # No splunk app on the EKS cluster
+#          otelSplunk: "false"
+#          # EKS manages kube-controller-manager and kube-scheduler, they can't be scraped
+#          otelControlPlaneComponents: "false"
+#        secrets:
+#          splunk-hec-token:
+#            hecToken: ${SPLUNK_HEC_TOKEN}
+#          newrelic-key:
+#            licenseKey: ${NEWRELIC_LICENSE_KEY}
+#          observability-git-token:
+#            password: ${GITHUB_TOKEN_OBSERV_READ}
+#            username: git
+#        releases:
+#          - name: otel-node
+#            chart: ./otel/node/collector
+#            values:
+#              otelNamespace: ${nameSpace}
+#              clusterType: ${clusterType}
+#              clusterName: ${clusterName}${suffix:=}
+#              hostSuffix: ${suffix:=}
+#              targets:
+#                newrelic:
+#                  enabled: ${otelNewRelic:=true}
+#                splunk:
+#                  enabled: ${otelSplunk:=true}
+#                victoriametrics:
+#                  enabled: ${otelVictoriaMetrics:=false}
+#                loki:
+#                  enabled: ${otelLoki:=false}
+#          - name: otel-cluster
+#            chart: ./otel/cluster/collector
+#            values:
+#              otelNamespace: ${nameSpace}
+#              clusterType: ${clusterType}
+#              clusterName: ${clusterName}${suffix:=}
+#              hostSuffix: ${suffix:=}
+#              targets:
+#                newrelic:
+#                  enabled: ${otelNewRelic:=true}
+#                splunk:
+#                  enabled: ${otelSplunk:=true}
+#                victoriametrics:
+#                  enabled: ${otelVictoriaMetrics:=false}
+#                loki:
+#                  enabled: ${otelLoki:=false}
+#              platforms:
+#                kubernetes:
+#                  controlPlaneComponents: ${otelControlPlaneComponents:=false}
+#              # VictoriaMetrics runs as a VMCluster, and Mimir, see the observability repository's otel README
+#              backends:
+#                victoria-metrics:
+#                  enabled: false
+#                vmstorage: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmstorage, port: 8482}
+#                vminsert: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vminsert, port: 8480}
+#                vmselect: {enabled: true, target: victoriametrics, namespace: victoria-metrics, podLabel: app.kubernetes.io/name, podLabelValue: vmselect, port: 8481}
+#                # Mimir's components, not its nginx gateway, which has no /metrics. podLabelValue is a regex
+#                mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/component, podLabelValue: "compactor|distributor|ingester|querier|query-frontend|query-scheduler|store-gateway|ruler|alertmanager|overrides-exporter", port: 8080}
+#          - name: otel-gateway
+#            chart: ./otel/gateway/collector
+#            values:
+#              # Room to replay its persistent sending queues' backlog, e.g. after the targets were unreachable, the
+#              # chart's computed limit is 1Gi
+#              resources:
+#                requests:
+#                  memory: 1Gi
+#                limits:
+#                  memory: 3Gi
+#              otelNamespace: ${nameSpace}
+#              clusterType: ${clusterType}
+#              clusterName: ${clusterName}${suffix:=}
+#              hostSuffix: ${suffix:=}
+#              targets:
+#                newrelic:
+#                  enabled: ${otelNewRelic:=true}
+#                splunk:
+#                  enabled: ${otelSplunk:=true}
+#                # The services on this cluster, targetDnsSuffix is only set on the kind cluster, whose collectors send here
+#                victoriametrics:
+#                  endpoint: http://vminsert-vm.victoria-metrics.svc:8480/insert/0/prometheus/api/v1/write # VMCluster's vminsert
+#                  enabled: false # Loki and Mimir only
+#                # The same metrics as victoriametrics, sent to Mimir by a separate pipeline using OTLP, the chart's
+#                # default endpoint, http://mimir-gateway.mimir.svc/otlp
+#                mimir:
+#                  enabled: ${otelMimir:=false}
+#                loki:
+#                  endpoint: http://loki-gateway.loki.svc/otlp # The loki chart's distributed mode gateway
+#                  enabled: ${otelLoki:=false}
+#              # The synthetic prober's endpoint, it probes the gateway through this ingress, see the synthetic-prober app
+#              canary: true
+#              canaryIngress:
+#                host: otel-gateway-metrics.${dnsSuffix}
+#                className: ${ingressClassName}
+#                annotations:
+#                  cert-manager.io/cluster-issuer: local-ca-issuer
+#                tlsSecretName: otel-gateway-metrics-tls
+#          # Receives from the host collector test VMs, at otel-forwarder-<name>.${dnsSuffix}, and writes to this cluster's
+#          # Mimir and Loki, and its own metrics, there is no New Relic target for the gateway to send them to
+#          - name: otel-forwarder
+#            chart: ./otel/forwarder/collector
+#            values:
+#              otelNamespace: ${nameSpace}
+#              clusterType: ${clusterType}
+#              clusterName: ${clusterName}${suffix:=}
+#              mceDnsSuffix: ${dnsSuffix}
+#              replicas: 1
+#              selfMetrics:
+#                toGateway: false
+#              targets:
+#                newrelic:
+#                  enabled: false
+#                splunk:
+#                  enabled: false
+#                victoriametrics:
+#                  enabled: false
+#                mimir:
+#                  enabled: true
+#                  endpoint: http://mimir-gateway.mimir.svc/otlp
+#                loki:
+#                  enabled: true
+#                  endpoint: http://loki-gateway.loki.svc/otlp
+#              ingress:
+#                className: ${ingressClassName}
+#                annotations:
+#                  cert-manager.io/cluster-issuer: local-ca-issuer
+#              # Small persistent queues, for the test VMs
+#              logs:
+#                storage:
+#                  size: 2Gi
+#                loki:
+#                  storage:
+#                    size: 2Gi
+#              metrics:
+#                storage:
+#                  size: 2Gi
+#                mimir:
+#                  storage:
+#                    size: 2Gi
+#                victoriametrics:
+#                  storage:
+#                    size: 2Gi
 
-      - name: victoria-metrics
-        namespace: victoria-metrics
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: victoria-metrics
-            chart: ./victoria-metrics/victoria-metrics
-            timeout: 10m
-            values:
-              # VMCluster, vmstorage, vminsert and vmselect, the ingress sends /insert to vminsert and the rest to vmselect
-              mode: cluster
-              victoria-metrics-k8s-stack:
-                vmsingle:
-                  ingress:
-                    enabled: true
-                    ingressClassName: ${ingressClassName}
-                    annotations:
-                      cert-manager.io/cluster-issuer: local-ca-issuer
-                    hosts:
-                      - victoria-metrics.${dnsSuffix}
-                    tls:
-                      - secretName: victoria-metrics-tls
-                        hosts:
-                          - victoria-metrics.${dnsSuffix}
+#      - name: victoria-metrics
+#        namespace: victoria-metrics
+#        source:
+#          sourceGitServer: github.com
+#          sourceGitHubOrg: pc-dae
+#          sourceGitHubRepo: observability
+#          sourceBranch: main
+#          sourceSecret: observability-git-token
+#        secrets:
+#          observability-git-token:
+#            password: ${GITHUB_TOKEN_OBSERV_READ}
+#            username: git
+#        releases:
+#          - name: victoria-metrics
+#            chart: ./victoria-metrics/victoria-metrics
+#            timeout: 10m
+#            values:
+#              # VMCluster, vmstorage, vminsert and vmselect, the ingress sends /insert to vminsert and the rest to vmselect
+#              mode: cluster
+#              victoria-metrics-k8s-stack:
+#                vmsingle:
+#                  ingress:
+#                    enabled: true
+#                    ingressClassName: ${ingressClassName}
+#                    annotations:
+#                      cert-manager.io/cluster-issuer: local-ca-issuer
+#                    hosts:
+#                      - victoria-metrics.${dnsSuffix}
+#                    tls:
+#                      - secretName: victoria-metrics-tls
+#                        hosts:
+#                          - victoria-metrics.${dnsSuffix}
 
-      - name: loki
-        namespace: loki
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: loki
-            chart: ./loki/loki
-            timeout: 20m # Longer than upstream.loki.timeout, as this release waits for loki-upstream
-            values:
-              # Loki microservices behind the loki-gateway, with bundled MinIO object storage
-              mode: distributed
-              upstream:
-                loki:
-                  timeout: 15m # The distributed install takes longer than the default 5m, a timeout reinstalls it
-              loki:
-                ingress:
-                  enabled: true # Routed to the loki-gateway in distributed mode
-                  ingressClassName: ${ingressClassName}
-                  annotations:
-                    cert-manager.io/cluster-issuer: local-ca-issuer
-                  hosts:
-                    - loki.${dnsSuffix}
-                  tls:
-                    - secretName: loki-tls
-                      hosts:
-                        - loki.${dnsSuffix}
+#      - name: loki
+#        namespace: loki
+#        source:
+#          sourceGitServer: github.com
+#          sourceGitHubOrg: pc-dae
+#          sourceGitHubRepo: observability
+#          sourceBranch: main
+#          sourceSecret: observability-git-token
+#        secrets:
+#          observability-git-token:
+#            password: ${GITHUB_TOKEN_OBSERV_READ}
+#            username: git
+#        releases:
+#          - name: loki
+#            chart: ./loki/loki
+#            timeout: 20m # Longer than upstream.loki.timeout, as this release waits for loki-upstream
+#            values:
+#              # Loki microservices behind the loki-gateway, with bundled MinIO object storage
+#              mode: distributed
+#              upstream:
+#                loki:
+#                  timeout: 15m # The distributed install takes longer than the default 5m, a timeout reinstalls it
+#              loki:
+#                ingress:
+#                  enabled: true # Routed to the loki-gateway in distributed mode
+#                  ingressClassName: ${ingressClassName}
+#                  annotations:
+#                    cert-manager.io/cluster-issuer: local-ca-issuer
+#                  hosts:
+#                    - loki.${dnsSuffix}
+#                  tls:
+#                    - secretName: loki-tls
+#                      hosts:
+#                        - loki.${dnsSuffix}
 
-      # Grafana Mimir, a second metrics store beside VictoriaMetrics, with bundled MinIO and Kafka
-      - name: mimir
-        namespace: mimir
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: mimir
-            chart: ./mimir/mimir
-            timeout: 20m # The ingesters and store-gateways start one zone at a time
-            values:
-              mimir-distributed:
-                gateway:
-                  ingress:
-                    enabled: true
-                    ingressClassName: ${ingressClassName}
-                    annotations:
-                      cert-manager.io/cluster-issuer: local-ca-issuer
-                    hosts:
-                      - host: mimir.${dnsSuffix}
-                        paths:
-                          - path: /
-                            pathType: Prefix
-                    tls:
-                      - secretName: mimir-tls
-                        hosts:
-                          - mimir.${dnsSuffix}
+#      # Grafana Mimir, a second metrics store beside VictoriaMetrics, with bundled MinIO and Kafka
+#      - name: mimir
+#        namespace: mimir
+#        source:
+#          sourceGitServer: github.com
+#          sourceGitHubOrg: pc-dae
+#          sourceGitHubRepo: observability
+#          sourceBranch: main
+#          sourceSecret: observability-git-token
+#        secrets:
+#          observability-git-token:
+#            password: ${GITHUB_TOKEN_OBSERV_READ}
+#            username: git
+#        releases:
+#          - name: mimir
+#            chart: ./mimir/mimir
+#            timeout: 20m # The ingesters and store-gateways start one zone at a time
+#            values:
+#              mimir-distributed:
+#                gateway:
+#                  ingress:
+#                    enabled: true
+#                    ingressClassName: ${ingressClassName}
+#                    annotations:
+#                      cert-manager.io/cluster-issuer: local-ca-issuer
+#                    hosts:
+#                      - host: mimir.${dnsSuffix}
+#                        paths:
+#                          - path: /
+#                            pathType: Prefix
+#                    tls:
+#                      - secretName: mimir-tls
+#                        hosts:
+#                          - mimir.${dnsSuffix}
 
-      - name: grafana
-        namespace: grafana
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-          grafana-admin: # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
-            admin-user: admin
-            admin-password: ${GRAFANA_ADMIN_PASSWORD}
-        releases:
-          - name: grafana
-            chart: ./grafana/grafana
-            values:
-              datasources:
-                default: mimir # uid of Grafana's default data source
-                victoriametrics:
-                  url: http://vmselect-vm.victoria-metrics.svc:8481/select/0/prometheus
-                mimir:
-                  enabled: true
-                loki:
-                  url: http://loki-gateway.loki.svc
-              grafana:
-                admin:
-                  existingSecret: grafana-admin
-                ingress:
-                  enabled: true
-                  ingressClassName: ${ingressClassName}
-                  annotations:
-                    cert-manager.io/cluster-issuer: local-ca-issuer
-                  hosts:
-                    - grafana.${dnsSuffix}
-                  tls:
-                    - secretName: grafana-tls
-                      hosts:
-                        - grafana.${dnsSuffix}
+#      - name: grafana
+#        namespace: grafana
+#        source:
+#          sourceGitServer: github.com
+#          sourceGitHubOrg: pc-dae
+#          sourceGitHubRepo: observability
+#          sourceBranch: main
+#          sourceSecret: observability-git-token
+#        secrets:
+#          observability-git-token:
+#            password: ${GITHUB_TOKEN_OBSERV_READ}
+#            username: git
+#          grafana-admin: # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
+#            admin-user: admin
+#            admin-password: ${GRAFANA_ADMIN_PASSWORD}
+#        releases:
+#          - name: grafana
+#            chart: ./grafana/grafana
+#            values:
+#              datasources:
+#                default: mimir # uid of Grafana's default data source
+#                victoriametrics:
+#                  url: http://vmselect-vm.victoria-metrics.svc:8481/select/0/prometheus
+#                mimir:
+#                  enabled: true
+#                loki:
+#                  url: http://loki-gateway.loki.svc
+#              grafana:
+#                admin:
+#                  existingSecret: grafana-admin
+#                ingress:
+#                  enabled: true
+#                  ingressClassName: ${ingressClassName}
+#                  annotations:
+#                    cert-manager.io/cluster-issuer: local-ca-issuer
+#                  hosts:
+#                    - grafana.${dnsSuffix}
+#                  tls:
+#                    - secretName: grafana-tls
+#                      hosts:
+#                        - grafana.${dnsSuffix}
 
 
-      # Probes the otel gateway of each cluster with canary enabled, found in Mimir, see the observability repository's
-      # synthetic/prober/README.md. The results are on Grafana's Synthetic Probes dashboard. The kind cluster's gateway
-      # isn't reachable from this cluster, so it shows amber unless its ingress is made reachable
-      - name: synthetic-prober
-        namespace: synthetic
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: synthetic-prober
-            chart: ./synthetic/prober/chart
-            values:
-              discovery:
-                type: prometheus
-                prometheus:
-                  url: http://mimir-gateway.mimir.svc/prometheus
-              # The gateways' ingress certificates are issued by local-ca-issuer
-              customCA:
-                enabled: true
-                configMapName: ${vaultCaConfigMap}
-                key: ${vaultCaKey}
-              worker:
-                urlOverrides:
-                  ${clusterName}${suffix:=}: https://otel-gateway-metrics.${dnsSuffix}/v1/metrics
-                  k8s-paul-carlton-pauls-macbook-air: https://otel-gateway-metrics.kubernetes.local.internal/v1/metrics
+#      # Probes the otel gateway of each cluster with canary enabled, found in Mimir, see the observability repository's
+#      # synthetic/prober/README.md. The results are on Grafana's Synthetic Probes dashboard. The kind cluster's gateway
+#      # isn't reachable from this cluster, so it shows amber unless its ingress is made reachable
+#      - name: synthetic-prober
+#        namespace: synthetic
+#        source:
+#          sourceGitServer: github.com
+#          sourceGitHubOrg: pc-dae
+#          sourceGitHubRepo: observability
+#          sourceBranch: main
+#          sourceSecret: observability-git-token
+#        secrets:
+#          observability-git-token:
+#            password: ${GITHUB_TOKEN_OBSERV_READ}
+#            username: git
+#        releases:
+#          - name: synthetic-prober
+#            chart: ./synthetic/prober/chart
+#            values:
+#              discovery:
+#                type: prometheus
+#                prometheus:
+#                  url: http://mimir-gateway.mimir.svc/prometheus
+#              # The gateways' ingress certificates are issued by local-ca-issuer
+#              customCA:
+#                enabled: true
+#                configMapName: ${vaultCaConfigMap}
+#                key: ${vaultCaKey}
+#              worker:
+#                urlOverrides:
+#                  ${clusterName}${suffix:=}: https://otel-gateway-metrics.${dnsSuffix}/v1/metrics
+#                  k8s-paul-carlton-pauls-macbook-air: https://otel-gateway-metrics.kubernetes.local.internal/v1/metrics
 
-      - name: arc-controller
-        namespace: arc-system
-        source:
-          sourceSecret: gitops-read
-        secrets:
-          gitops-read:
-            username: git
-            password: ${GITHUB_TOKEN_GITOPS_READ}
-        releases:
-          - name: arc-controller
-            chart: ./local-cluster/apps/arc-runners-controller/chart
+#      - name: arc-controller
+#        namespace: arc-system
+#        source:
+#          sourceSecret: gitops-read
+#        secrets:
+#          gitops-read:
+#            username: git
+#            password: ${GITHUB_TOKEN_GITOPS_READ}
+#        releases:
+#          - name: arc-controller
+#            chart: ./local-cluster/apps/arc-runners-controller/chart
 
-      - name: pc-dae-observability-local-runners
-        namespace: arc-pc-dae-observability-runners
-        source:
-          sourceSecret: gitops-read
-        secrets:
-          arc-runners/pc-dae-observability-gha:
-            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
-          gitops-read:
-            username: git
-            password: ${GITHUB_TOKEN_GITOPS_READ}
-        releases:
-          - name: pc-dae
-            chart: ./local-cluster/apps/arc-runners/chart
-            values:
-              githubConfigUrl: https://github.com/pc-dae/observability
-              githubConfigSecret: pc-dae-observability-gha
-              runnerScaleSetName: aws-pc-dae-observability-runners
-              minRunners: 2
-              maxRunners: 6
-              region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
-              storageClass: ${storageClass}
-              clusterType: ${clusterType}
+#      - name: pc-dae-observability-local-runners
+#        namespace: arc-pc-dae-observability-runners
+#        source:
+#          sourceSecret: gitops-read
+#        secrets:
+#          arc-runners/pc-dae-observability-gha:
+#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+#          gitops-read:
+#            username: git
+#            password: ${GITHUB_TOKEN_GITOPS_READ}
+#        releases:
+#          - name: pc-dae
+#            chart: ./local-cluster/apps/arc-runners/chart
+#            values:
+#              githubConfigUrl: https://github.com/pc-dae/observability
+#              githubConfigSecret: pc-dae-observability-gha
+#              runnerScaleSetName: aws-pc-dae-observability-runners
+#              minRunners: 2
+#              maxRunners: 6
+#              region: aws
+#              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
+#              storageClass: ${storageClass}
+#              clusterType: ${clusterType}
 
-      - name: pc-dae-voters-voters-local-runners
-        namespace: arc-pc-dae-voters-voters-runners
-        source:
-          sourceSecret: gitops-read
-        secrets:
-          arc-runners/pc-dae-voters-voters-gha:
-            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
-          gitops-read:
-            username: git
-            password: ${GITHUB_TOKEN_GITOPS_READ}
-        releases:
-          - name: pc-dae
-            chart: ./local-cluster/apps/arc-runners/chart
-            values:
-              githubConfigUrl: https://github.com/pc-dae-voters/voters
-              githubConfigSecret: pc-dae-voters-voters-gha
-              runnerScaleSetName: aws-pc-dae-voters-voters-runners
-              minRunners: 2
-              maxRunners: 6
-              region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
-              storageClass: ${storageClass}
-              clusterType: ${clusterType}
+#      - name: pc-dae-voters-voters-local-runners
+#        namespace: arc-pc-dae-voters-voters-runners
+#        source:
+#          sourceSecret: gitops-read
+#        secrets:
+#          arc-runners/pc-dae-voters-voters-gha:
+#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
+#          gitops-read:
+#            username: git
+#            password: ${GITHUB_TOKEN_GITOPS_READ}
+#        releases:
+#          - name: pc-dae
+#            chart: ./local-cluster/apps/arc-runners/chart
+#            values:
+#              githubConfigUrl: https://github.com/pc-dae-voters/voters
+#              githubConfigSecret: pc-dae-voters-voters-gha
+#              runnerScaleSetName: aws-pc-dae-voters-voters-runners
+#              minRunners: 2
+#              maxRunners: 6
+#              region: aws
+#              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
+#              storageClass: ${storageClass}
+#              clusterType: ${clusterType}
 
-      - name: pc-dae-gitops-mac-k8s-local-runners
-        namespace: arc-pc-dae-gitops-mac-k8s-runners
-        source:
-          sourceSecret: gitops-read
-        secrets:
-          arc-runners/pc-dae-gitops-mac-k8s-gha:
-            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-          gitops-read:
-            username: git
-            password: ${GITHUB_TOKEN_GITOPS_READ}
-        releases:
-          - name: pc-dae
-            chart: ./local-cluster/apps/arc-runners/chart
-            values:
-              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
-              githubConfigSecret: pc-dae-gitops-mac-k8s-gha
-              runnerScaleSetName: aws-pc-dae-gitops-mac-k8s-runners
-              minRunners: 2
-              maxRunners: 6
-              region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
-              storageClass: ${storageClass}
-              clusterType: ${clusterType}
+#      - name: pc-dae-gitops-mac-k8s-local-runners
+#        namespace: arc-pc-dae-gitops-mac-k8s-runners
+#        source:
+#          sourceSecret: gitops-read
+#        secrets:
+#          arc-runners/pc-dae-gitops-mac-k8s-gha:
+#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+#          gitops-read:
+#            username: git
+#            password: ${GITHUB_TOKEN_GITOPS_READ}
+#        releases:
+#          - name: pc-dae
+#            chart: ./local-cluster/apps/arc-runners/chart
+#            values:
+#              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
+#              githubConfigSecret: pc-dae-gitops-mac-k8s-gha
+#              runnerScaleSetName: aws-pc-dae-gitops-mac-k8s-runners
+#              minRunners: 2
+#              maxRunners: 6
+#              region: aws
+#              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
+#              storageClass: ${storageClass}
+#              clusterType: ${clusterType}
 
-      # No Claude agent runners, the kind cluster runs them while this cluster's AWS account is over budget and
-      # inaccessible, see local-cluster/apps/inputs/apps.yaml. A repository's claude-<owner>-<repository> runner scale
-      # set may only run in one cluster
+#      # No Claude agent runners, the kind cluster runs them while this cluster's AWS account is over budget and
+#      # inaccessible, see local-cluster/apps/inputs/apps.yaml. A repository's claude-<owner>-<repository> runner scale
+#      # set may only run in one cluster
 
-      - name: consul
-        namespace: consul
-        source:
-          sourceSecret: gitops-read
-        secrets:
-          gitops-read:
-            username: git
-            password: ${GITHUB_TOKEN_GITOPS_READ}
-        releases:
-          - name: consul
-            chart: ./local-cluster/apps/consul/chart
-            values:
-              server:
-                storageClass: ${storageClass}
+#      - name: consul
+#        namespace: consul
+#        source:
+#          sourceSecret: gitops-read
+#        secrets:
+#          gitops-read:
+#            username: git
+#            password: ${GITHUB_TOKEN_GITOPS_READ}
+#        releases:
+#          - name: consul
+#            chart: ./local-cluster/apps/consul/chart
+#            values:
+#              server:
+#                storageClass: ${storageClass}
