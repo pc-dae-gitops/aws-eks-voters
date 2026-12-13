@@ -271,7 +271,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.2.0
+              runnerImage: localhost:5001/arc-runner:0.3.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -311,7 +311,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.2.0
+              runnerImage: localhost:5001/arc-runner:0.3.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -351,7 +351,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.2.0
+              runnerImage: localhost:5001/arc-runner:0.3.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -391,7 +391,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.2.0
+              runnerImage: localhost:5001/arc-runner:0.3.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
