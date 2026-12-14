@@ -298,6 +298,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # Write-scoped Docker Hub token, for the repository's cd.yaml to push images to docker.io. DOCKER_HUB_WRITE is
+          # set by ~/.bash_creds.sh. Only this repository's runners get it, not the other Claude runners
+          dockerhub-credentials:
+            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
+            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -319,6 +324,7 @@ spec:
                 jobPodRbac: false
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - dockerhub-credentials
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
