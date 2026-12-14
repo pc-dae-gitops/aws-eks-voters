@@ -407,6 +407,103 @@ spec:
               clusterReader:
                 enabled: true
 
+      # CD runners, one runner scale set per repository, cd-<owner>-<repository>, for the repository's cd.yaml to run on.
+      # Only they get the write-scoped Docker Hub token, to push images to docker.io, so the Claude agent runners and the
+      # general runners don't have it. DOCKER_HUB_WRITE is set by ~/.bash_creds.sh. They have no cluster access.
+
+      - name: cd-pc-dae-observability
+        namespace: cd-pc-dae-observability
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-observability-cd-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          dockerhub-credentials:
+            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
+            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: cd
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-observability-cd-gha
+              runnerScaleSetName: cd-pc-dae-observability
+              minRunners: 0
+              maxRunners: 3
+              region: local
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                envFromSecrets:
+                  - dockerhub-credentials
+
+      - name: cd-pc-dae-voters-voters
+        namespace: cd-pc-dae-voters-voters
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-voters-voters-cd-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
+          dockerhub-credentials:
+            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
+            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: cd
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-voters/voters
+              githubConfigSecret: pc-dae-voters-voters-cd-gha
+              runnerScaleSetName: cd-pc-dae-voters-voters
+              minRunners: 0
+              maxRunners: 3
+              region: local
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                envFromSecrets:
+                  - dockerhub-credentials
+
+      - name: cd-pc-dae-gitops-mac-k8s
+        namespace: cd-pc-dae-gitops-mac-k8s
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-mac-k8s-cd-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          dockerhub-credentials:
+            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
+            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: cd
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
+              githubConfigSecret: pc-dae-gitops-mac-k8s-cd-gha
+              runnerScaleSetName: cd-pc-dae-gitops-mac-k8s
+              minRunners: 0
+              maxRunners: 3
+              region: local
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                envFromSecrets:
+                  - dockerhub-credentials
+
       - name: consul
         namespace: consul
         source:
