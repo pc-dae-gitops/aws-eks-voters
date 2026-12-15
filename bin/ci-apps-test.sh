@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
-# and a non-CD app with BuildKit or the Docker Hub credentials, a variable with no value and a broken YAML file fail.
+# and a non-CD app with BuildKit or the Docker Hub credentials, a variable with no value, a service URL in a namespace
+# with no app and a broken YAML file fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -99,6 +100,40 @@ expect fail "an apps file that isn't a ResourceSetInputProvider" "${ROOT_DIR}/bi
 # shellcheck disable=SC2016 # the variable is for bin/ci-apps.sh to substitute
 expect fail "a variable with no value" "${ROOT_DIR}/bin/ci-apps.sh" \
     "$(app example '              storageClass: ${noSuchVariable}' | cluster variable)"
+
+# A release of a chart in another repository whose values have a URL of a service in a namespace with no app. The
+# check is before the clone, so it needs no network
+cat <<'APPS' | cluster service > /dev/null
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: grafana
+        namespace: grafana
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: example
+          sourceGitHubRepo: no-such-repository
+        releases:
+          - name: grafana
+            chart: ./grafana
+            values:
+              datasources:
+                loki:
+                  url: http://loki.no-such-namespace.svc:3100
+APPS
+expect fail "a service URL in a namespace with no app" "${ROOT_DIR}/bin/ci-apps.sh" \
+    "${work}/service/apps/inputs/apps.yaml"
+if ! grep -q "loki.no-such-namespace.svc:3100 is in namespace no-such-namespace, which has no app" "${work}/output"; then
+    echo "FAIL: a service URL in a namespace with no app: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
 
 printf 'key: value\n' > "${work}/good.yaml"
 printf 'key: [value\n' > "${work}/broken.yaml"

@@ -171,6 +171,19 @@ On both clusters the database's user is `voters` and its password is `VOTERS_PGP
 export VOTERS_PGPASSWORD=...
 ```
 
+### Observability
+
+The kind cluster runs the [observability](https://github.com/pc-dae/observability) repository's charts, the `otel`, `victoria-metrics`, `loki` and `grafana` apps in `local-cluster/apps/inputs/apps.yaml`, from its `main` branch:
+
+| App | Deploys | URL |
+| --- | --- | --- |
+| `otel` | The otel-node, otel-cluster and otel-gateway OpenTelemetry collectors. The gateway sends the cluster's Prometheus format metrics to VictoriaMetrics, `http://vmsingle-vm.victoria-metrics.svc:8428/api/v1/write`, and its container logs and Kubernetes events to Loki, `http://loki.loki.svc:3100/otlp`. New Relic and Splunk are off | |
+| `victoria-metrics` | The VictoriaMetrics operator and a single node VMSingle, 14 days' retention on a 10Gi volume | `https://victoria-metrics.kubernetes.local.internal/vmui/` |
+| `loki` | A monolithic, single binary, Loki, 7 days' retention on a 10Gi volume | `https://loki.kubernetes.local.internal`, the Loki components' status |
+| `grafana` | Grafana, with the VictoriaMetrics, the default, and Loki data sources and the observability repository's dashboards | `https://grafana.kubernetes.local.internal` |
+
+Set `GRAFANA_ADMIN_PASSWORD` in your bash profile, see [Secrets](#secrets), add the host names to `/etc/hosts`, see [DNS](#dns), then run `deploy-apps.sh`, which writes the Grafana admin password to Vault. Log in to Grafana as `admin`. The charts are in a public repository, so no GitHub token is needed for them. To turn on New Relic or Splunk, set the otel app's `otelNewRelic` or `otelSplunk` config to `"true"` and add its `newrelic-key` or `splunk-hec-token` secret, see the mac-k8s README.
+
 ## Destroy
 
 For Docker Kubernetes, reset the Kubernetes cluster using the Docker Dashboard.
@@ -184,7 +197,7 @@ The CI workflow, `.github/workflows/ci.yaml`, runs on pull requests and pushes t
 | Check | Runs when | Script |
 | --- | --- | --- |
 | YAML parses with `yq` and passes `yamllint`, with the rules in `.yamllint.yaml` | YAML under `local-cluster`, `target-cluster` or `resources` changes | `bin/ci-yaml.sh` |
-| Only the `cd-*` apps have the `dockerhub-credentials` secret or set `runner.buildkit.enabled`. Each arc-runners release's values, with their `${...}` variables substituted from the cluster's `flux/cluster-config.yaml`, are rendered with `helm template` against mac-k8s's `local-cluster/apps/arc-runners/chart` at `main`, with the upstream gha-runner-scale-set chart, and validated with `kubeconform` | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-apps.sh` |
+| Only the `cd-*` apps have the `dockerhub-credentials` secret or set `runner.buildkit.enabled`. Each arc-runners release's values, with their `${...}` variables substituted from the cluster's `flux/cluster-config.yaml`, are rendered with `helm template` against mac-k8s's `local-cluster/apps/arc-runners/chart` at `main`, with the upstream gha-runner-scale-set chart, and validated with `kubeconform`. Each release of a chart in an app's source repository, e.g. the observability apps', is rendered the same way against that repository at the app's `sourceBranch`, with the upstream charts its HelmReleases install, and validated with `kubeconform`, and its in-cluster service URLs must be in one of the cluster's apps' namespaces | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-apps.sh` |
 | `actionlint` | `.github/workflows` changes | |
 | `markdownlint-cli2`, with the rules in `.markdownlint-cli2.yaml` | A Markdown file changes | |
 | `shellcheck` and the scripts' tests | `bin/ci-*.sh` changes | `bin/ci-changes-test.sh`, `bin/ci-apps-test.sh` |
