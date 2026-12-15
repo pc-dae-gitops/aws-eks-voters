@@ -8,9 +8,12 @@ spec:
   defaultValues:
     apps:
       # The voters database, API and web UI, the election manager and the simulator, with a subset of the data, from the
-      # voters repository's deploy/kind folder, see its README.md. Build the images and push them to the kind cluster's
-      # local registry first, using the voters repository's bin/build-images.sh. The API and web UI are at
-      # https://voters.${dnsSuffix}, the simulator at https://voters.${dnsSuffix}/simulator/
+      # voters repository's deploy/kind folder, see its README.md. The voters-loader Job reads the voters data folder,
+      # KIND_HOST_DATA_DIR in .envrc, which the kind cluster's host-data extra mounts at /var/local-host-data on every
+      # node. The optional config keys votersAddressFiles (default "5"), votersNamesSample (default "200"),
+      # votersFullData (default "false") and votersDataPath (default /var/local-host-data) control the data loaded,
+      # nothing needs setting for the defaults. The API and web UI are at https://voters.${dnsSuffix}, the simulator at
+      # https://voters.${dnsSuffix}/simulator/
       - name: voters
         namespace: voters
         source:
