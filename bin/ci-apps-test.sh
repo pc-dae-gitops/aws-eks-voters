@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
-# and a non-CD app with BuildKit or the Docker Hub credentials, a variable with no value and a broken YAML file fail.
+# and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage, a cluster-config
+# registry that isn't a host, a variable with no value and a broken YAML file fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -25,10 +26,10 @@ function expect() {
     fi
 }
 
-# cluster <name> <apps YAML>: a cluster folder with the apps and a cluster-config, prints its apps.yaml path
+# cluster <name> [<registry>] < apps YAML: a cluster folder with the apps and a cluster-config, prints its apps.yaml path
 function cluster() {
     mkdir -p "${work}/$1/apps/inputs" "${work}/$1/flux"
-    cat > "${work}/$1/flux/cluster-config.yaml" <<'CONFIG'
+    cat > "${work}/$1/flux/cluster-config.yaml" <<CONFIG
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -38,6 +39,7 @@ metadata:
 data:
   storageClass: standard
   clusterType: k8s
+  registry: "${2:-}"
 CONFIG
     cat > "${work}/$1/apps/inputs/apps.yaml"
     echo "${work}/$1/apps/inputs/apps.yaml"
@@ -69,6 +71,7 @@ ${3:-}
               githubConfigSecret: example-gha
               runnerScaleSetName: $1
               region: local
+${RUNNER_IMAGE-              runnerImage: localhost:5001/arc-runner:0.4.0}
 $2
 APP
 }
@@ -93,6 +96,14 @@ expect fail "a non-CD app with the Docker Hub credentials in its environment" "$
     --policy-only "$(app example "${ENV_FROM}" | cluster env)"
 expect fail "a non-CD app with the dockerhub-credentials secret" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app example "" "${SECRET}" | cluster secret)"
+expect fail "a runner set without runnerImage" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(RUNNER_IMAGE='' app example "" | cluster no-image)"
+for registry in "" localhost localhost:5001 registry.example.com registry.example.com:5000/mirror; do
+    expect pass "cluster-config registry \"${registry}\"" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app example "" | cluster "registry-${registry//[\/:.]/-}" "${registry}")"
+done
+expect fail "cluster-config registry that's a Docker Hub account" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "" | cluster account paulcarltondae)"
 expect fail "an apps file that isn't a ResourceSetInputProvider" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(echo 'kind: ConfigMap' | cluster other)"
 # Rendering stops at the substitution, before it clones mac-k8s
