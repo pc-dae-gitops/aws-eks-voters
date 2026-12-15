@@ -43,188 +43,188 @@ spec:
       # defaults, the services in the victoria-metrics and loki namespaces. Grafana is at https://grafana.${dnsSuffix},
       # vmui at https://victoria-metrics.${dnsSuffix}/vmui/ and Loki's component status at https://loki.${dnsSuffix}.
       # To send to the EKS cluster's apps instead, see the mac-k8s README's apps section
-      - name: otel
-        namespace: otel
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-        config:
-          # Only to this cluster's VictoriaMetrics and Loki, not New Relic or Splunk
-          otelNewRelic: "false"
-          otelSplunk: "false"
-          otelVictoriaMetrics: "true"
-          otelLoki: "true"
-          # kind-cluster.sh's metrics extra exposes kube-controller-manager and kube-scheduler's metrics
-          otelControlPlaneComponents: "true"
-        # No secrets, the collectors only use the newrelic-key and splunk-hec-token secrets when those targets are on.
-        # Add them, with licenseKey: ${NEWRELIC_LICENSE_KEY} and hecToken: ${SPLUNK_HEC_TOKEN}, to turn them on
-        releases:
-          - name: otel-node
-            # The collectors are replaced one at a time, which takes longer than the default 5m on kind
-            timeout: 15m
-            chart: ./otel/node/collector
-            values:
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
-                loki:
-                  enabled: ${otelLoki:=false}
-          - name: otel-cluster
-            timeout: 15m
-            chart: ./otel/cluster/collector
-            values:
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                # VictoriaMetrics and Loki are on this cluster, so otel-cluster scrapes their metrics for Grafana's
-                # VictoriaMetrics and Loki dashboards
-                victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
-                  inCluster: true
-                loki:
-                  enabled: ${otelLoki:=false}
-                  inCluster: true
-              platforms:
-                kubernetes:
-                  controlPlaneComponents: ${otelControlPlaneComponents:=false}
-          - name: otel-gateway
-            timeout: 15m
-            chart: ./otel/gateway/collector
-            values:
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                # The victoria-metrics app's VMSingle, Prometheus remote write
-                victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
-                  endpoint: http://vmsingle-vm.victoria-metrics.svc:8428/api/v1/write
-                # No mimir app on this cluster
-                mimir:
-                  enabled: false
-                # The loki app's monolithic Loki, OTLP, the exporter adds /v1/logs
-                loki:
-                  enabled: ${otelLoki:=false}
-                  endpoint: http://loki.loki.svc:3100/otlp
+      # - name: otel
+      #   namespace: otel
+      #   source:
+      #     sourceGitServer: github.com
+      #     sourceGitHubOrg: pc-dae
+      #     sourceGitHubRepo: observability
+      #     sourceBranch: main
+      #   config:
+      #     # Only to this cluster's VictoriaMetrics and Loki, not New Relic or Splunk
+      #     otelNewRelic: "false"
+      #     otelSplunk: "false"
+      #     otelVictoriaMetrics: "true"
+      #     otelLoki: "true"
+      #     # kind-cluster.sh's metrics extra exposes kube-controller-manager and kube-scheduler's metrics
+      #     otelControlPlaneComponents: "true"
+      #   # No secrets, the collectors only use the newrelic-key and splunk-hec-token secrets when those targets are on.
+      #   # Add them, with licenseKey: ${NEWRELIC_LICENSE_KEY} and hecToken: ${SPLUNK_HEC_TOKEN}, to turn them on
+      #   releases:
+      #     - name: otel-node
+      #       # The collectors are replaced one at a time, which takes longer than the default 5m on kind
+      #       timeout: 15m
+      #       chart: ./otel/node/collector
+      #       values:
+      #         otelNamespace: ${nameSpace}
+      #         clusterType: ${clusterType}
+      #         clusterName: ${clusterName}${suffix:=}
+      #         hostSuffix: ${suffix:=}
+      #         targets:
+      #           newrelic:
+      #             enabled: ${otelNewRelic:=true}
+      #           splunk:
+      #             enabled: ${otelSplunk:=true}
+      #           victoriametrics:
+      #             enabled: ${otelVictoriaMetrics:=false}
+      #           loki:
+      #             enabled: ${otelLoki:=false}
+      #     - name: otel-cluster
+      #       timeout: 15m
+      #       chart: ./otel/cluster/collector
+      #       values:
+      #         otelNamespace: ${nameSpace}
+      #         clusterType: ${clusterType}
+      #         clusterName: ${clusterName}${suffix:=}
+      #         hostSuffix: ${suffix:=}
+      #         targets:
+      #           newrelic:
+      #             enabled: ${otelNewRelic:=true}
+      #           splunk:
+      #             enabled: ${otelSplunk:=true}
+      #           # VictoriaMetrics and Loki are on this cluster, so otel-cluster scrapes their metrics for Grafana's
+      #           # VictoriaMetrics and Loki dashboards
+      #           victoriametrics:
+      #             enabled: ${otelVictoriaMetrics:=false}
+      #             inCluster: true
+      #           loki:
+      #             enabled: ${otelLoki:=false}
+      #             inCluster: true
+      #         platforms:
+      #           kubernetes:
+      #             controlPlaneComponents: ${otelControlPlaneComponents:=false}
+      #     - name: otel-gateway
+      #       timeout: 15m
+      #       chart: ./otel/gateway/collector
+      #       values:
+      #         otelNamespace: ${nameSpace}
+      #         clusterType: ${clusterType}
+      #         clusterName: ${clusterName}${suffix:=}
+      #         hostSuffix: ${suffix:=}
+      #         targets:
+      #           newrelic:
+      #             enabled: ${otelNewRelic:=true}
+      #           splunk:
+      #             enabled: ${otelSplunk:=true}
+      #           # The victoria-metrics app's VMSingle, Prometheus remote write
+      #           victoriametrics:
+      #             enabled: ${otelVictoriaMetrics:=false}
+      #             endpoint: http://vmsingle-vm.victoria-metrics.svc:8428/api/v1/write
+      #           # No mimir app on this cluster
+      #           mimir:
+      #             enabled: false
+      #           # The loki app's monolithic Loki, OTLP, the exporter adds /v1/logs
+      #           loki:
+      #             enabled: ${otelLoki:=false}
+      #             endpoint: http://loki.loki.svc:3100/otlp
 
-      - name: victoria-metrics
-        namespace: victoria-metrics
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-        releases:
-          - name: victoria-metrics
-            chart: ./victoria-metrics/victoria-metrics
-            timeout: 10m
-            values:
-              # A single node VMSingle, vmsingle-vm.victoria-metrics.svc:8428, 14 days' retention on a 10Gi volume
-              mode: single
-              victoria-metrics-k8s-stack:
-                vmsingle:
-                  ingress:
-                    enabled: true
-                    ingressClassName: ${ingressClassName}
-                    annotations:
-                      cert-manager.io/cluster-issuer: local-ca-issuer
-                    hosts:
-                      - victoria-metrics.${dnsSuffix}
-                    tls:
-                      - secretName: victoria-metrics-tls
-                        hosts:
-                          - victoria-metrics.${dnsSuffix}
+      # - name: victoria-metrics
+      #   namespace: victoria-metrics
+      #   source:
+      #     sourceGitServer: github.com
+      #     sourceGitHubOrg: pc-dae
+      #     sourceGitHubRepo: observability
+      #     sourceBranch: main
+      #   releases:
+      #     - name: victoria-metrics
+      #       chart: ./victoria-metrics/victoria-metrics
+      #       timeout: 10m
+      #       values:
+      #         # A single node VMSingle, vmsingle-vm.victoria-metrics.svc:8428, 14 days' retention on a 10Gi volume
+      #         mode: single
+      #         victoria-metrics-k8s-stack:
+      #           vmsingle:
+      #             ingress:
+      #               enabled: true
+      #               ingressClassName: ${ingressClassName}
+      #               annotations:
+      #                 cert-manager.io/cluster-issuer: local-ca-issuer
+      #               hosts:
+      #                 - victoria-metrics.${dnsSuffix}
+      #               tls:
+      #                 - secretName: victoria-metrics-tls
+      #                   hosts:
+      #                     - victoria-metrics.${dnsSuffix}
 
-      - name: loki
-        namespace: loki
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-        releases:
-          - name: loki
-            chart: ./loki/loki
-            timeout: 10m
-            values:
-              # A single binary Loki, loki.loki.svc:3100, filesystem storage, 7 days' retention on a 10Gi volume
-              mode: monolithic
-              loki:
-                ingress:
-                  enabled: true  # Loki has no UI, / redirects to /services which lists the state of the Loki components
-                  ingressClassName: ${ingressClassName}
-                  annotations:
-                    cert-manager.io/cluster-issuer: local-ca-issuer
-                    nginx.ingress.kubernetes.io/app-root: /services
-                  paths:
-                    queryFrontend:
-                      - /  # All components run in the single binary, route every path to it
-                  hosts:
-                    - loki.${dnsSuffix}
-                  tls:
-                    - secretName: loki-tls
-                      hosts:
-                        - loki.${dnsSuffix}
+      # - name: loki
+      #   namespace: loki
+      #   source:
+      #     sourceGitServer: github.com
+      #     sourceGitHubOrg: pc-dae
+      #     sourceGitHubRepo: observability
+      #     sourceBranch: main
+      #   releases:
+      #     - name: loki
+      #       chart: ./loki/loki
+      #       timeout: 10m
+      #       values:
+      #         # A single binary Loki, loki.loki.svc:3100, filesystem storage, 7 days' retention on a 10Gi volume
+      #         mode: monolithic
+      #         loki:
+      #           ingress:
+      #             enabled: true  # Loki has no UI, / redirects to /services which lists the state of the Loki components
+      #             ingressClassName: ${ingressClassName}
+      #             annotations:
+      #               cert-manager.io/cluster-issuer: local-ca-issuer
+      #               nginx.ingress.kubernetes.io/app-root: /services
+      #             paths:
+      #               queryFrontend:
+      #                 - /  # All components run in the single binary, route every path to it
+      #             hosts:
+      #               - loki.${dnsSuffix}
+      #             tls:
+      #               - secretName: loki-tls
+      #                 hosts:
+      #                   - loki.${dnsSuffix}
 
-      - name: grafana
-        namespace: grafana
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-        secrets:
-          grafana-admin:  # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
-            admin-user: admin
-            admin-password: ${GRAFANA_ADMIN_PASSWORD}
-        releases:
-          - name: grafana
-            chart: ./grafana/grafana
-            values:
-              # The victoria-metrics app's VMSingle and the loki app's monolithic Loki
-              datasources:
-                default: victoriametrics
-                victoriametrics:
-                  url: http://vmsingle-vm.victoria-metrics.svc:8428
-                mimir:
-                  enabled: false
-                loki:
-                  url: http://loki.loki.svc:3100
-              grafana:
-                admin:
-                  existingSecret: grafana-admin
-                ingress:
-                  enabled: true
-                  ingressClassName: ${ingressClassName}
-                  annotations:
-                    cert-manager.io/cluster-issuer: local-ca-issuer
-                  hosts:
-                    - grafana.${dnsSuffix}
-                  tls:
-                    - secretName: grafana-tls
-                      hosts:
-                        - grafana.${dnsSuffix}
+      # - name: grafana
+      #   namespace: grafana
+      #   source:
+      #     sourceGitServer: github.com
+      #     sourceGitHubOrg: pc-dae
+      #     sourceGitHubRepo: observability
+      #     sourceBranch: main
+      #   secrets:
+      #     grafana-admin:  # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
+      #       admin-user: admin
+      #       admin-password: ${GRAFANA_ADMIN_PASSWORD}
+      #   releases:
+      #     - name: grafana
+      #       chart: ./grafana/grafana
+      #       values:
+      #         # The victoria-metrics app's VMSingle and the loki app's monolithic Loki
+      #         datasources:
+      #           default: victoriametrics
+      #           victoriametrics:
+      #             url: http://vmsingle-vm.victoria-metrics.svc:8428
+      #           mimir:
+      #             enabled: false
+      #           loki:
+      #             url: http://loki.loki.svc:3100
+      #         grafana:
+      #           admin:
+      #             existingSecret: grafana-admin
+      #           ingress:
+      #             enabled: true
+      #             ingressClassName: ${ingressClassName}
+      #             annotations:
+      #               cert-manager.io/cluster-issuer: local-ca-issuer
+      #             hosts:
+      #               - grafana.${dnsSuffix}
+      #             tls:
+      #               - secretName: grafana-tls
+      #                 hosts:
+      #                   - grafana.${dnsSuffix}
 
       - name: arc-controller
         namespace: arc-system
