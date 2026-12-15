@@ -111,6 +111,40 @@ expect fail "an apps file that isn't a ResourceSetInputProvider" "${ROOT_DIR}/bi
 expect fail "a variable with no value" "${ROOT_DIR}/bin/ci-apps.sh" \
     "$(app example '              storageClass: ${noSuchVariable}' | cluster variable)"
 
+# A release of a chart in another repository whose values have a URL of a service in a namespace with no app. The
+# check is before the clone, so it needs no network
+cat <<'APPS' | cluster service > /dev/null
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: grafana
+        namespace: grafana
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: example
+          sourceGitHubRepo: no-such-repository
+        releases:
+          - name: grafana
+            chart: ./grafana
+            values:
+              datasources:
+                loki:
+                  url: http://loki.no-such-namespace.svc:3100
+APPS
+expect fail "a service URL in a namespace with no app" "${ROOT_DIR}/bin/ci-apps.sh" \
+    "${work}/service/apps/inputs/apps.yaml"
+if ! grep -q "loki.no-such-namespace.svc:3100 is in namespace no-such-namespace, which has no app" "${work}/output"; then
+    echo "FAIL: a service URL in a namespace with no app: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+
 printf 'key: value\n' > "${work}/good.yaml"
 printf 'key: [value\n' > "${work}/broken.yaml"
 printf 'key: value\nkey: other\n' > "${work}/duplicate.yaml"

@@ -12,8 +12,15 @@
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
 #    gha-runner-scale-set chart are rendered with it, and everything, including the runner pod, is validated with
 #    kubeconform against the Kubernetes and CRD schemas. A variable with no value and no default fails the check.
+#  - Every other chart release of an app whose source is another repository, e.g. the otel, victoria-metrics, loki and
+#    grafana apps' pc-dae/observability charts: its values, substituted in the same way, with the cluster-config's
+#    clusterType as the HelmRelease passes it, are rendered with helm template against the app's source repository, at
+#    its sourceBranch, then each upstream chart the release's HelmReleases install from a HelmRepository is rendered with
+#    the HelmRelease's values, and everything is validated with kubeconform. A URL in the values to a service in the
+#    cluster, http://<service>.<namespace>.svc..., must be in the namespace of one of the cluster's apps.
 # Needs helm, yq, jq, python3 and git, installs kubeconform with bin/ci-tools.sh. Clones mac-k8s at MAC_K8S_REF, default
-# main, unless MAC_K8S_DIR is set to a clone.
+# main, unless MAC_K8S_DIR is set to a clone, and the apps' source repositories, which must be public, unless
+# SOURCE_REPOS_DIR is set to a folder with clones at <org>/<repository>/<branch>.
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
@@ -130,6 +137,17 @@ function upstream_chart() {
     echo "${dir}/$2"
 }
 
+# variables <apps.yaml> <app index> <cluster-config.yaml> <output JSON file>: Flux's variables, the cluster's
+# cluster-config, the app's config and its namespace
+function variables() {
+    local apps="$1" app_index="$2" cluster_config="$3" out="$4" namespace
+    namespace="$(yq -r ".spec.defaultValues.apps[${app_index}].namespace" "${apps}")"
+    yq -o json '.data // {}' "${cluster_config}" > "${out}.cluster-config"
+    yq -o json ".spec.defaultValues.apps[${app_index}].config // {}" "${apps}" > "${out}.config"
+    jq -s --arg namespace "${namespace}" '.[0] * .[1] * {"nameSpace": $namespace}' \
+        "${out}.cluster-config" "${out}.config" > "${out}"
+}
+
 # release <apps.yaml> <app index> <release index> <cluster-config.yaml>
 function release() {
     local apps="$1" app_index="$2" release_index="$3" cluster_config="$4"
@@ -141,11 +159,7 @@ function release() {
     mkdir -p "${dir}"
     echo "--- ${apps}: ${app}, release ${name}"
 
-    # Flux's variables: the cluster's cluster-config, the app's config and its namespace
-    yq -o json '.data // {}' "${cluster_config}" > "${dir}/cluster-config.json"
-    yq -o json ".spec.defaultValues.apps[${app_index}].config // {}" "${apps}" > "${dir}/config.json"
-    jq -s --arg namespace "${namespace}" '.[0] * .[1] * {"nameSpace": $namespace}' \
-        "${dir}/cluster-config.json" "${dir}/config.json" > "${dir}/variables.json"
+    variables "${apps}" "${app_index}" "${cluster_config}" "${dir}/variables.json"
     yq ".spec.defaultValues.apps[${app_index}].releases[${release_index}].values // {}" "${apps}" > "${dir}/raw-values.yaml"
     if ! substitute "${dir}/variables.json" < "${dir}/raw-values.yaml" > "${dir}/values.yaml"; then
         fail "${apps}: ${app}, release ${name}: substituting its values"
@@ -182,6 +196,123 @@ function release() {
     kubeconform_check "${dir}/pod.yaml" || fail "${apps}: ${app}, release ${name}: the runner pod"
 }
 
+# source_repo <server> <org> <repository> <branch>: clones an app's source repository once, prints its directory
+function source_repo() {
+    local dir
+    if [[ -n "${SOURCE_REPOS_DIR:-}" ]]; then
+        echo "${SOURCE_REPOS_DIR}/$2/$3/$4"
+        return
+    fi
+    dir="${work}/sources/$2/$3/$4"
+    if [[ ! -d "${dir}" ]]; then
+        GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 --branch "$4" "https://$1/$2/$3.git" "${dir}" >&2
+    fi
+    echo "${dir}"
+}
+
+# source_release <apps.yaml> <app index> <release index> <cluster-config.yaml>: a chart in the app's source repository
+function source_release() {
+    local apps="$1" app_index="$2" release_index="$3" cluster_config="$4"
+    local app name namespace chart dir repo server org repository branch cluster_type
+    local prefix=".spec.defaultValues.apps[${app_index}]"
+    app="$(yq -r "${prefix}.name" "${apps}")"
+    namespace="$(yq -r "${prefix}.namespace" "${apps}")"
+    name="$(yq -r "${prefix}.releases[${release_index}].name" "${apps}")"
+    chart="$(yq -r "${prefix}.releases[${release_index}].chart" "${apps}")"
+    server="$(yq -r "${prefix}.source.sourceGitServer // \"github.com\"" "${apps}")"
+    org="$(yq -r "${prefix}.source.sourceGitHubOrg" "${apps}")"
+    repository="$(yq -r "${prefix}.source.sourceGitHubRepo" "${apps}")"
+    branch="$(yq -r "${prefix}.source.sourceBranch // \"main\"" "${apps}")"
+    dir="${work}/${app}-${name}"
+    mkdir -p "${dir}"
+    echo "--- ${apps}: ${app}, release ${name}, ${org}/${repository} ${branch} ${chart}"
+
+    variables "${apps}" "${app_index}" "${cluster_config}" "${dir}/variables.json"
+    yq "${prefix}.releases[${release_index}].values // {}" "${apps}" > "${dir}/raw-values.yaml"
+    if ! substitute "${dir}/variables.json" < "${dir}/raw-values.yaml" > "${dir}/values.yaml"; then
+        fail "${apps}: ${app}, release ${name}: substituting its values"
+        return
+    fi
+
+    # In-cluster service URLs must be in one of the cluster's apps' namespaces
+    local url url_namespace
+    while read -r url; do
+        [[ -n "${url}" ]] || continue
+        url_namespace="$(sed -E 's#^https?://[^./]+\.([^./]+)\.svc.*#\1#' <<<"${url}")"
+        if ! yq -e ".spec.defaultValues.apps[] | select(.namespace == \"${url_namespace}\")" "${apps}" >/dev/null; then
+            fail "${apps}: ${app}, release ${name}: ${url} is in namespace ${url_namespace}, which has no app"
+        fi
+    done < <(grep -oE 'https?://[a-z0-9-]+\.[a-z0-9-]+\.svc[^" ]*' "${dir}/values.yaml" | sort -u || true)
+
+    if ! repo="$(source_repo "${server}" "${org}" "${repository}" "${branch}")" || [[ ! -d "${repo}/${chart#./}" ]]; then
+        fail "${apps}: ${app}, release ${name}: no chart ${chart} in ${org}/${repository} ${branch}"
+        return
+    fi
+    if ! helm dependency build "${repo}/${chart#./}" > "${dir}/dependency.log" 2>&1; then
+        cat "${dir}/dependency.log" >&2
+        fail "${apps}: ${app}, release ${name}: helm dependency build of ${chart}"
+        return
+    fi
+
+    # The valuesFiles, then clusterType and the release's values, as the HelmRelease merges them
+    local values_args=() values_file
+    while read -r values_file; do
+        [[ -n "${values_file}" ]] || continue
+        values_file="$(substitute "${dir}/variables.json" <<<"${values_file}")"
+        # The HelmRelease ignores missing values files
+        [[ -f "${repo}/${values_file#./}" ]] && values_args+=(-f "${repo}/${values_file#./}")
+    done < <(yq -r "${prefix}.releases[${release_index}].valuesFiles // [] | .[]" "${apps}")
+    cluster_type="$(yq -r '.data.clusterType // ""' "${cluster_config}")"
+    if [[ -n "${cluster_type}" ]]; then
+        values_args+=(--set-string "clusterType=${cluster_type}")
+    fi
+    values_args+=(-f "${dir}/values.yaml")
+    if ! helm template "${name}" "${repo}/${chart#./}" --namespace "${namespace}" --kube-version "${KUBERNETES_VERSION}" \
+        "${values_args[@]}" > "${dir}/chart.yaml"; then
+        fail "${apps}: ${app}, release ${name}: helm template of ${chart}"
+        return
+    fi
+    kubeconform_check "${dir}/chart.yaml" || fail "${apps}: ${app}, release ${name}: ${chart}'s resources"
+
+    # The upstream charts the release's HelmReleases install, rendered with their values as Flux would. The resources
+    # of operators' CRDs, e.g. the VMSingle, may have no published schema, so missing schemas are skipped
+    local hr hr_count url_repo upstream version upstream_dir
+    hr_count="$(yq ea '[select(.kind == "HelmRelease")] | length' "${dir}/chart.yaml")"
+    for ((hr = 0; hr < hr_count; hr++)); do
+        yq ea "[select(.kind == \"HelmRelease\")] | .[${hr}]" "${dir}/chart.yaml" > "${dir}/hr-${hr}.yaml"
+        [[ "$(yq -r '.spec.chart.spec.sourceRef.kind' "${dir}/hr-${hr}.yaml")" == "HelmRepository" ]] || continue
+        upstream="$(yq -r '.spec.chart.spec.chart' "${dir}/hr-${hr}.yaml")"
+        version="$(yq -r '.spec.chart.spec.version' "${dir}/hr-${hr}.yaml")"
+        url_repo="$(yq ea "select(.kind == \"HelmRepository\" and .metadata.name == \"$(yq -r '.spec.chart.spec.sourceRef.name' "${dir}/hr-${hr}.yaml")\") | .spec.url" "${dir}/chart.yaml")"
+        if [[ -z "${url_repo}" ]]; then
+            fail "${apps}: ${app}, release ${name}: no HelmRepository for ${upstream}"
+            continue
+        fi
+        if [[ "${url_repo}" == oci://* ]]; then
+            upstream_dir="$(upstream_chart "${url_repo}" "${upstream}" "${version}")" || {
+                fail "${apps}: ${app}, release ${name}: pulling ${url_repo}/${upstream} ${version}"
+                continue
+            }
+        else
+            upstream_dir="${work}/upstream/${upstream}-${version}/${upstream}"
+            if [[ ! -d "${upstream_dir}" ]] && ! helm pull "${upstream}" --repo "${url_repo}" --version "${version}" \
+                --untar --untardir "${work}/upstream/${upstream}-${version}" >&2; then
+                fail "${apps}: ${app}, release ${name}: pulling ${upstream} ${version} from ${url_repo}"
+                continue
+            fi
+        fi
+        yq '.spec.values // {}' "${dir}/hr-${hr}.yaml" > "${dir}/hr-${hr}-values.yaml"
+        if ! helm template "$(yq -r '.spec.releaseName // .metadata.name' "${dir}/hr-${hr}.yaml")" "${upstream_dir}" \
+            --namespace "${namespace}" --kube-version "${KUBERNETES_VERSION}" -f "${dir}/hr-${hr}-values.yaml" \
+            > "${dir}/hr-${hr}-upstream.yaml"; then
+            fail "${apps}: ${app}, release ${name}: helm template of ${upstream} ${version}"
+            continue
+        fi
+        kubeconform_check -ignore-missing-schemas "${dir}/hr-${hr}-upstream.yaml" ||
+            fail "${apps}: ${app}, release ${name}: ${upstream}'s resources"
+    done
+}
+
 if [[ "${render}" == "true" ]]; then
     "${ROOT_DIR}/bin/ci-tools.sh" kubeconform
     PATH="${HOME}/.local/bin:${PATH}"
@@ -208,6 +339,8 @@ for apps in "${apps_files[@]}"; do
         for ((r = 0; r < release_count; r++)); do
             if [[ "$(yq -r ".spec.defaultValues.apps[${a}].releases[${r}].chart" "${apps}")" == "${ARC_RUNNERS_CHART}" ]]; then
                 release "${apps}" "${a}" "${r}" "${cluster_config}"
+            elif [[ -n "$(yq -r ".spec.defaultValues.apps[${a}].source.sourceGitHubRepo // \"\"" "${apps}")" ]]; then
+                source_release "${apps}" "${a}" "${r}" "${cluster_config}"
             fi
         done
     done
