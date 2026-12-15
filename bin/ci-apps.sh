@@ -3,6 +3,10 @@
 # Checks the clusters' apps, <cluster>/apps/inputs/apps.yaml:
 #  - Policy: only the CD runner scale sets, the cd-* apps, may have the write-scoped Docker Hub token, the
 #    dockerhub-credentials secret, or set runner.buildkit.enabled, see the comments in local-cluster's apps.yaml.
+#  - Every arc-runners chart release sets runnerImage: the chart's default image, paulcarltondae/arc-runner:<tag>, isn't
+#    always published, and is prefixed with the cluster-config's registry.
+#  - <cluster>/flux/cluster-config.yaml's registry is empty, i.e. Docker Hub, or a registry host, e.g. registry.example.com
+#    or localhost:5001, not a Docker Hub account: the arc-runners chart puts it in front of paulcarltondae/arc-runner.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -93,6 +97,24 @@ function policy() {
         [[ -n "${app}" ]] || continue
         fail "${apps}: ${app} isn't a cd-* app but has the dockerhub-credentials secret or runner.buildkit.enabled"
     done <<<"${offenders}"
+
+    # shellcheck disable=SC2016 # $app is a yq variable
+    offenders="$(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and ((.values.runnerImage // "") == "")) |
+        $app.name + ", release " + .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} doesn't set runnerImage, the arc-runners chart's default image isn't always published"
+    done <<<"${offenders}"
+}
+
+# registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
+function registry() {
+    local registry
+    registry="$(yq -r '.data.registry // ""' "$1")"
+    [[ -z "${registry}" || "${registry}" =~ ^(localhost|[^/]*[.:][^/]*)(/.*)?$ ]] ||
+        fail "$1: registry \"${registry}\" isn't a registry host, leave it empty for Docker Hub"
 }
 
 function mac_k8s() {
@@ -302,13 +324,15 @@ for apps in "${apps_files[@]}"; do
         continue
     fi
     policy "${apps}"
-    [[ "${render}" == "true" ]] || continue
-
     cluster_config="$(dirname "$(dirname "$(dirname "${apps}")")")/flux/cluster-config.yaml"
-    if [[ ! -f "${cluster_config}" ]]; then
+    if [[ -f "${cluster_config}" ]]; then
+        registry "${cluster_config}"
+    elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue
     fi
+    [[ "${render}" == "true" ]] || continue
+
     app_count="$(yq '.spec.defaultValues.apps // [] | length' "${apps}")"
     for ((a = 0; a < app_count; a++)); do
         release_count="$(yq ".spec.defaultValues.apps[${a}].releases // [] | length" "${apps}")"

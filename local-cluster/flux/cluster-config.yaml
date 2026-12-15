@@ -14,7 +14,7 @@ data:
   dnsSuffix: "kubernetes.local.internal"
   clusterIP: "10.96.131.54"
   scmType: "github"
-  registry: "paulcarltondae"
+  registry: ""
   GitHubServer: "github.com"
   GitHubOrg: "pc-dae-gitops"
   GitHubRepo: "aws-eks-voters"
