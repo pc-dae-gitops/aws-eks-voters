@@ -185,7 +185,7 @@ spec:
               githubConfigUrl: https://github.com/pc-dae/observability
               githubConfigSecret: pc-dae-observability-gha
               runnerScaleSetName: pc-dae-observability-runners
-              minRunners: 0 # Runners start when a job is queued, idle ones load the Mac
+              minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
               storageClass: ${storageClass}
@@ -210,7 +210,7 @@ spec:
               githubConfigUrl: https://github.com/pc-dae-voters/voters
               githubConfigSecret: pc-dae-voters-voters-gha
               runnerScaleSetName: pc-dae-voters-voters-runners
-              minRunners: 0 # Runners start when a job is queued, idle ones load the Mac
+              minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
               storageClass: ${storageClass}
@@ -235,9 +235,37 @@ spec:
               githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
               githubConfigSecret: pc-dae-gitops-mac-k8s-gha
               runnerScaleSetName: pc-dae-gitops-mac-k8s-runners
-              minRunners: 0 # Runners start when a job is queued, idle ones load the Mac
+              minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+
+      # This repository's CI, .github/workflows/ci.yaml, runs on its runner scale set. Runner image 0.4.0, for the
+      # python3, npm, helm, yq and jq the CI scripts use, see bin/ci-*.sh
+      - name: pc-dae-gitops-aws-eks-voters-local-runners
+        namespace: arc-pc-dae-gitops-aws-eks-voters-runners
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-aws-eks-voters-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/aws-eks-voters
+              githubConfigSecret: pc-dae-gitops-aws-eks-voters-gha
+              runnerScaleSetName: pc-dae-gitops-aws-eks-voters-runners
+              minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
+              maxRunners: 6
+              region: local
+              runnerImage: localhost:5001/arc-runner:0.4.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 

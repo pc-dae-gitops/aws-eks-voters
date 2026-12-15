@@ -119,6 +119,7 @@ The kind configuration is the `resources/kind.yaml` file in the mac-k8s reposito
 For a local CRC cluster [instructions](https://crc.dev/docs/using/) to deploy a local OpenShift cluster.
 
 > Before running `setup.sh`, set following configuration setting and start the crc cluster...
+>
 > ```bash
 > crc config set cpus 8
 > crc config set memory 20000
@@ -175,3 +176,17 @@ export VOTERS_PGPASSWORD=...
 For Docker Kubernetes, reset the Kubernetes cluster using the Docker Dashboard.
 
 For kind, run `kind-cluster.sh --delete`. The local registry and mirror containers are retained so that cached images can be reused, remove them using `docker rm -f kind-registry $(docker ps -aq --filter name=kind-mirror-)`.
+
+## CI
+
+The CI workflow, `.github/workflows/ci.yaml`, runs on pull requests and pushes to `main`, on this repository's runner scale set, `pc-dae-gitops-aws-eks-voters-runners`, the `pc-dae-gitops-aws-eks-voters-local-runners` app in `local-cluster/apps/inputs/apps.yaml`. `bin/ci-changes.sh` works out what a change touches and the workflow runs the checks for it, a change to the CI scripts or workflow runs them all:
+
+| Check | Runs when | Script |
+| --- | --- | --- |
+| YAML parses with `yq` and passes `yamllint`, with the rules in `.yamllint.yaml` | YAML under `local-cluster`, `target-cluster` or `resources` changes | `bin/ci-yaml.sh` |
+| Only the `cd-*` apps have the `dockerhub-credentials` secret or set `runner.buildkit.enabled`. Each arc-runners release's values, with their `${...}` variables substituted from the cluster's `flux/cluster-config.yaml`, are rendered with `helm template` against mac-k8s's `local-cluster/apps/arc-runners/chart` at `main`, with the upstream gha-runner-scale-set chart, and validated with `kubeconform` | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-apps.sh` |
+| `actionlint` | `.github/workflows` changes | |
+| `markdownlint-cli2`, with the rules in `.markdownlint-cli2.yaml` | A Markdown file changes | |
+| `shellcheck` and the scripts' tests | `bin/ci-*.sh` changes | `bin/ci-changes-test.sh`, `bin/ci-apps-test.sh` |
+
+Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`, they need `helm`, `yq`, `jq`, `python3`, `npm` and `git`, and install the other tools they use into `~/.local/bin` with `bin/ci-tools.sh`.

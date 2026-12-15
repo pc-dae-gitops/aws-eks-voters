@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+
+# Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
+# and a non-CD app with BuildKit or the Docker Hub credentials, a variable with no value and a broken YAML file fail.
+# Usage: bin/ci-apps-test.sh
+# Version: 1.0
+
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." &>/dev/null && pwd)"
+
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+
+failures=0
+# expect <pass|fail> <description> <command>...
+function expect() {
+    local want="$1" description="$2" got=pass
+    shift 2
+    "$@" > "${work}/output" 2>&1 || got=fail
+    if [[ "${got}" != "${want}" ]]; then
+        echo "FAIL: ${description}: expected ${want}, got ${got}" >&2
+        sed 's/^/    /' "${work}/output" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+# cluster <name> <apps YAML>: a cluster folder with the apps and a cluster-config, prints its apps.yaml path
+function cluster() {
+    mkdir -p "${work}/$1/apps/inputs" "${work}/$1/flux"
+    cat > "${work}/$1/flux/cluster-config.yaml" <<'CONFIG'
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-config
+  namespace: flux-system
+data:
+  storageClass: standard
+  clusterType: k8s
+CONFIG
+    cat > "${work}/$1/apps/inputs/apps.yaml"
+    echo "${work}/$1/apps/inputs/apps.yaml"
+}
+
+# app <name> <values YAML, indented for a release's values> [<secrets YAML, indented for an app's secrets>]
+function app() {
+    cat <<APP
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: $1
+        namespace: $1
+        secrets:
+          gitops-read:
+            username: git
+${3:-}
+        releases:
+          - name: runners
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/example/repository
+              githubConfigSecret: example-gha
+              runnerScaleSetName: $1
+              region: local
+$2
+APP
+}
+
+BUILDKIT='              runner:
+                buildkit:
+                  enabled: true'
+ENV_FROM='              runner:
+                envFromSecrets:
+                  - dockerhub-credentials'
+SECRET='          dockerhub-credentials:
+            DOCKERHUB_USERNAME: example'
+
+expect pass "the repository's apps" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only
+expect pass "a cd-* app with BuildKit and the Docker Hub credentials" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app cd-example "${BUILDKIT}
+                envFromSecrets:
+                  - dockerhub-credentials" "${SECRET}" | cluster cd)"
+expect fail "a non-CD app with BuildKit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${BUILDKIT}" | cluster buildkit)"
+expect fail "a non-CD app with the Docker Hub credentials in its environment" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app example "${ENV_FROM}" | cluster env)"
+expect fail "a non-CD app with the dockerhub-credentials secret" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "" "${SECRET}" | cluster secret)"
+expect fail "an apps file that isn't a ResourceSetInputProvider" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(echo 'kind: ConfigMap' | cluster other)"
+# Rendering stops at the substitution, before it clones mac-k8s
+# shellcheck disable=SC2016 # the variable is for bin/ci-apps.sh to substitute
+expect fail "a variable with no value" "${ROOT_DIR}/bin/ci-apps.sh" \
+    "$(app example '              storageClass: ${noSuchVariable}' | cluster variable)"
+
+printf 'key: value\n' > "${work}/good.yaml"
+printf 'key: [value\n' > "${work}/broken.yaml"
+printf 'key: value\nkey: other\n' > "${work}/duplicate.yaml"
+expect pass "a valid YAML file" "${ROOT_DIR}/bin/ci-yaml.sh" "${work}/good.yaml"
+expect fail "a broken YAML file" "${ROOT_DIR}/bin/ci-yaml.sh" "${work}/broken.yaml"
+expect fail "a YAML file with a duplicate key" "${ROOT_DIR}/bin/ci-yaml.sh" "${work}/duplicate.yaml"
+
+if [[ "${failures}" -gt 0 ]]; then
+    echo "${failures} test(s) failed" >&2
+    exit 1
+fi
+echo "bin/ci-apps.sh and bin/ci-yaml.sh tests passed"

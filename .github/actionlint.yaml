@@ -1,0 +1,6 @@
+# actionlint configuration, see the CI workflow's workflows job
+self-hosted-runner:
+  # The repository's runner scale set, see .github/workflows/ci.yaml, and its Claude agent's
+  labels:
+    - pc-dae-gitops-aws-eks-voters-runners
+    - claude-pc-dae-gitops-aws-eks-voters
