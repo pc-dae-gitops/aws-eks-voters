@@ -96,9 +96,10 @@ Kind clusters are configured using the following environment variables, set in `
 | --- | --- | --- |
 | `KIND_K8S_VERSION` | Kubernetes version, must be a [node image](https://github.com/kubernetes-sigs/kind/releases) supported by the installed kind release | kind release default |
 | `KIND_CNI` | `kindnet`, `cilium` or `calico` | `kindnet` |
-| `KIND_EXTRAS` | Optional features, see below | `ca metrics registry mirror` |
+| `KIND_EXTRAS` | Optional features, see below, this repository's `.envrc` adds `host-data` | `ca metrics registry mirror` |
 | `KIND_HTTP_PORT`, `KIND_HTTPS_PORT` | Host ports for the ingress controller | `80` and `443` |
 | `KIND_DATA_DIR` | Host directory for persistent volumes and audit logs | `~/.kind/<cluster name>` |
+| `KIND_HOST_DATA_DIR` | Host directory the `host-data` extra mounts read only at `/var/local-host-data` on every node, this repository's `.envrc` sets it to the voters data folder, `../data` next to this repository | none, required by `host-data` |
 
 The available extras are:
 
@@ -109,6 +110,7 @@ The available extras are:
 | `registry` | Local image registry, push images to `localhost:5001` |
 | `mirror` | Pull-through caches for docker.io, registry.k8s.io, ghcr.io and quay.io, so images are cached when clusters are recreated |
 | `audit` | Kubernetes API audit logging to `$KIND_DATA_DIR/audit` |
+| `host-data` | Mounts `$KIND_HOST_DATA_DIR` read only at `/var/local-host-data` on every node, used by the voters app's `voters-loader` Job. Only applied when the cluster is created, recreate it with `kind-cluster.sh --delete` then `setup.sh --kind` to add it |
 
 The kind configuration is the `resources/kind.yaml` file in the mac-k8s repository. To change it, copy it to `resources/kind.yaml` in your configuration repository and edit it, it is passed through `envsubst` so it can reference environment variables. Extras can be overridden or added in the same way, in `resources/kind-extras`.
 
