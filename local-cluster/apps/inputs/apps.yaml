@@ -441,6 +441,11 @@ spec:
       # CD runners, one runner scale set per repository, cd-<owner>-<repository>, for the repository's cd.yaml to run on.
       # Only they get the write-scoped Docker Hub token, to push images to docker.io, so the Claude agent runners and the
       # general runners don't have it. DOCKER_HUB_WRITE is set by ~/.bash_creds.sh. They have no cluster access.
+      # They build images with the arc-runners chart's rootless BuildKit sidecar, runner.buildkit.enabled, at
+      # BUILDKIT_HOST, with the docker CLI and buildx plugin in runner image 0.5.0, see mac-k8s's arc-runners README. Only
+      # the CD runners build and push, so leave runner.buildkit off for the other runner scale sets. The sidecar runs with
+      # Unconfined seccomp and AppArmor profiles, so the cd-* namespaces must not enforce the restricted Pod Security
+      # Standard.
 
       - name: cd-pc-dae-observability
         namespace: cd-pc-dae-observability
@@ -469,9 +474,12 @@ spec:
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              runnerImage: localhost:5001/arc-runner:0.5.0
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                buildkit:
+                  enabled: true
 
       - name: cd-pc-dae-voters-voters
         namespace: cd-pc-dae-voters-voters
@@ -500,9 +508,12 @@ spec:
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              runnerImage: localhost:5001/arc-runner:0.5.0
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                buildkit:
+                  enabled: true
 
       - name: cd-pc-dae-gitops-mac-k8s
         namespace: cd-pc-dae-gitops-mac-k8s
@@ -531,9 +542,12 @@ spec:
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              runnerImage: localhost:5001/arc-runner:0.5.0
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                buildkit:
+                  enabled: true
 
       - name: consul
         namespace: consul
