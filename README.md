@@ -99,7 +99,7 @@ Kind clusters are configured using the following environment variables, set in `
 | `KIND_EXTRAS` | Optional features, see below, this repository's `.envrc` adds `host-data` | `ca metrics registry mirror` |
 | `KIND_HTTP_PORT`, `KIND_HTTPS_PORT` | Host ports for the ingress controller | `80` and `443` |
 | `KIND_DATA_DIR` | Host directory for persistent volumes and audit logs | `~/.kind/<cluster name>` |
-| `KIND_HOST_DATA_DIR` | Host directory the `host-data` extra mounts read only at `/var/local-host-data` on every node, this repository's `.envrc` sets it to the voters data folder, `../data` next to this repository | none, required by `host-data` |
+| `KIND_HOST_DATA_DIR` | Host directory the `host-data` extra mounts read only at `/var/local-host-data` on every node, this repository's `.envrc` sets it to the voters data folder, `../../pc-dae-voters/data` relative to this repository, e.g. `~/go/src/github.com/pc-dae-voters/data` | none, required by `host-data` |
 
 The available extras are:
 
