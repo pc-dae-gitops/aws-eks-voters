@@ -1,0 +1,6 @@
+# markdownlint rules for the CI workflow's markdown job
+config:
+  # Paragraphs are one line each
+  MD013: false
+  # Documents start with their confidentiality label and status, before the heading
+  MD041: false

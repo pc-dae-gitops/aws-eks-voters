@@ -1,0 +1,12 @@
+# yamllint rules for bin/ci-yaml.sh, run by the CI workflow
+extends: default
+rules:
+  # Comments and commented out apps have long URLs
+  line-length: disable
+  # The Flux configuration files don't start with ---
+  document-start: disable
+  # Apps are commented out with a # in the first column, see the apps.yaml files
+  comments-indentation: disable
+  # GitHub workflows' on key
+  truthy:
+    check-keys: false

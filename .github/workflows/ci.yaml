@@ -1,0 +1,86 @@
+# CI: runs the checks for what a change touches, see bin/ci-changes.sh, on pull requests and pushes to main.
+# Its jobs run on the repository's runner scale set, pc-dae-gitops-aws-eks-voters-runners, the
+# pc-dae-gitops-aws-eks-voters-local-runners app in local-cluster/apps/inputs/apps.yaml, which has no credentials:
+# they run the change's own code.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    outputs:
+      yaml: ${{ steps.changes.outputs.yaml }}
+      apps: ${{ steps.changes.outputs.apps }}
+      workflows: ${{ steps.changes.outputs.workflows }}
+      markdown: ${{ steps.changes.outputs.markdown }}
+      ci_scripts: ${{ steps.changes.outputs.ci_scripts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bin/ci-changes.sh "${BASE}" "${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+
+  yaml:
+    needs: changes
+    if: needs.changes.outputs.yaml == 'true'
+    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/ci-yaml.sh
+
+  apps:
+    needs: changes
+    if: needs.changes.outputs.apps == 'true'
+    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/ci-apps.sh
+
+  workflows:
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/ci-tools.sh actionlint shellcheck
+      - name: actionlint
+        run: PATH="${HOME}/.local/bin:${PATH}" actionlint
+
+  markdown:
+    needs: changes
+    if: needs.changes.outputs.markdown == 'true'
+    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/ci-tools.sh markdownlint-cli2
+      - name: markdownlint
+        run: git ls-files -z '*.md' | PATH="${HOME}/.local/bin:${PATH}" xargs -0 markdownlint-cli2
+
+  ci-scripts:
+    needs: changes
+    if: needs.changes.outputs.ci_scripts == 'true'
+    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/ci-tools.sh shellcheck
+      - name: shellcheck
+        run: PATH="${HOME}/.local/bin:${PATH}" shellcheck bin/ci-*.sh
+      - name: Test bin/ci-changes.sh
+        run: bin/ci-changes-test.sh
+      - name: Test bin/ci-apps.sh and bin/ci-yaml.sh
+        run: bin/ci-apps-test.sh
