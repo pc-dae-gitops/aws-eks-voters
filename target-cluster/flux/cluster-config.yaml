@@ -14,7 +14,7 @@ data:
   dnsSuffix: "54.247.24.213.sslip.io"
   clusterIP: "172.20.97.180"
   scmType: "github"
-  registry: "paulcalrtondae"
+  registry: ""
   GitHubServer: "github.com"
   GitHubOrg: "pc-dae-gitops"
   GitHubRepo: "aws-eks-voters"

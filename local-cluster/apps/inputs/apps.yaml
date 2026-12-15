@@ -188,6 +188,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
+              runnerImage: localhost:5001/arc-runner:0.4.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -213,6 +214,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
+              runnerImage: localhost:5001/arc-runner:0.4.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -238,6 +240,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
+              runnerImage: localhost:5001/arc-runner:0.4.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
