@@ -271,12 +271,19 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.3.0
+              runnerImage: localhost:5001/arc-runner:0.4.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
+                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
+                # cluster access is read-only
+                containerSecurityContext:
+                  allowPrivilegeEscalation: true
+                  capabilities:
+                    drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
                 extraEnv:
@@ -311,12 +318,19 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.3.0
+              runnerImage: localhost:5001/arc-runner:0.4.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
+                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
+                # cluster access is read-only
+                containerSecurityContext:
+                  allowPrivilegeEscalation: true
+                  capabilities:
+                    drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
                 extraEnv:
@@ -351,12 +365,19 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.3.0
+              runnerImage: localhost:5001/arc-runner:0.4.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
+                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
+                # cluster access is read-only
+                containerSecurityContext:
+                  allowPrivilegeEscalation: true
+                  capabilities:
+                    drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
                 extraEnv:
@@ -391,12 +412,19 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.3.0
+              runnerImage: localhost:5001/arc-runner:0.4.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
+                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
+                # cluster access is read-only
+                containerSecurityContext:
+                  allowPrivilegeEscalation: true
+                  capabilities:
+                    drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
                 extraEnv:
