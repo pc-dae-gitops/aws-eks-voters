@@ -124,7 +124,7 @@ spec:
           sourceBranch: main
           sourcePath: deploy/kind
         config:
-          votersImageTag: "0.1.1"
+          votersImageTag: "0.3.0"
 ${1:-}
 APP
 }
