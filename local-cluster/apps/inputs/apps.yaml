@@ -656,6 +656,9 @@ spec:
                   - dockerhub-credentials
                 buildkit:
                   enabled: true
+                  # The arc-runner image's two-platform build needs more than the chart's 20Gi, until mac-k8s#47,
+                  # which makes 60Gi the chart's default, merges. Remove it then
+                  cacheSize: 60Gi
 
       - name: consul
         namespace: consul
