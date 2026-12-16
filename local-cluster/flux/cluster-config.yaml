@@ -14,7 +14,9 @@ data:
   dnsSuffix: "kubernetes.local.internal"
   clusterIP: "10.96.14.10"
   scmType: "github"
-  registry: "paulcarltondae"
+  # The organisation's own registry host, CORP_REGISTRY, empty for Docker Hub. Not paulcarltondae, a common shell variable,
+  # e.g. a Docker Hub namespace, that the charts would put in front of their own paulcarltondae/... image paths
+  registry: ""
   GitHubServer: "github.com"
   GitHubOrg: "pc-dae-gitops"
   GitHubRepo: "aws-eks-voters"
