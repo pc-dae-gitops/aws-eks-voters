@@ -260,7 +260,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
-              runnerImage: localhost:5001/arc-runner:0.4.0
+              runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -286,7 +286,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
-              runnerImage: localhost:5001/arc-runner:0.4.0
+              runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -312,7 +312,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
-              runnerImage: localhost:5001/arc-runner:0.4.0
+              runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -340,7 +340,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
-              runnerImage: localhost:5001/arc-runner:0.4.0
+              runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -377,7 +377,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.4.0
+              runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -424,7 +424,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.4.0
+              runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -471,7 +471,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.4.0
+              runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -518,7 +518,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: localhost:5001/arc-runner:0.4.0
+              runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
