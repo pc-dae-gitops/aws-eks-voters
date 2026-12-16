@@ -622,6 +622,9 @@ spec:
                   - dockerhub-credentials
                 buildkit:
                   enabled: true
+                  # The voters images' two-platform builds, voters-api's Maven build in particular, need more than
+                  # the chart's 20Gi. Remove it once pc-dae-gitops/mac-k8s#47, which makes 60Gi the default, merges
+                  cacheSize: 60Gi
 
       - name: cd-pc-dae-gitops-mac-k8s
         namespace: cd-pc-dae-gitops-mac-k8s
