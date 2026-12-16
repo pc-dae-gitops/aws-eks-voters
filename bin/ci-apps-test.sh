@@ -3,9 +3,10 @@
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
 # and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage or with an image in the
 # kind cluster's local registry, a voters app without votersRegistry or with the local registry, a cluster-config
-# registry that isn't a host, a variable with no value and a broken YAML file fail.
+# registry that isn't a host, a variable with no value, a mac-k8s chart that's missing or renders an invalid resource
+# and a broken YAML file fail, and a valid mac-k8s chart passes.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -183,6 +184,61 @@ if ! grep -q "loki.no-such-namespace.svc:3100 is in namespace no-such-namespace,
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi
+
+# A release of a chart in mac-k8s other than the arc-runners chart, e.g. the claude-monitor app's, rendered against a
+# stand-in mac-k8s, MAC_K8S_DIR, with a chart whose ConfigMap has the substituted values, or an invalid one
+mkdir -p "${work}/mac-k8s/charts/good/templates" "${work}/mac-k8s/charts/invalid/templates"
+for chart in good invalid; do
+    printf 'apiVersion: v2\nname: %s\nversion: 0.1.0\n' "${chart}" > "${work}/mac-k8s/charts/${chart}/Chart.yaml"
+done
+cat > "${work}/mac-k8s/charts/good/templates/configmap.yaml" <<'CHART'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+data:
+  clusterName: {{ .Values.clusterName | quote }}
+  clusterType: {{ .Values.clusterType | quote }}
+CHART
+cat > "${work}/mac-k8s/charts/invalid/templates/configmap.yaml" <<'CHART'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+data:
+  clusterName: {{ .Values.clusterName | quote }}
+spec:
+  notAField: true
+CHART
+# mac_k8s_app <chart>: an app with a release of the mac-k8s chart
+function mac_k8s_app() {
+    cat <<APP
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: monitor
+        namespace: monitor
+        source:
+          sourceSecret: gitops-read
+        releases:
+          - name: monitor
+            chart: ./charts/$1
+            values:
+              clusterName: \${clusterName:=example}
+APP
+}
+expect pass "a release of a chart in mac-k8s" env MAC_K8S_DIR="${work}/mac-k8s" "${ROOT_DIR}/bin/ci-apps.sh" \
+    "$(mac_k8s_app good | cluster mac-k8s-good)"
+expect fail "a release of a chart that isn't in mac-k8s" env MAC_K8S_DIR="${work}/mac-k8s" "${ROOT_DIR}/bin/ci-apps.sh" \
+    "$(mac_k8s_app no-such-chart | cluster mac-k8s-missing)"
+expect fail "a release of a mac-k8s chart with an invalid resource" env MAC_K8S_DIR="${work}/mac-k8s" \
+    "${ROOT_DIR}/bin/ci-apps.sh" "$(mac_k8s_app invalid | cluster mac-k8s-invalid)"
 
 printf 'key: value\n' > "${work}/good.yaml"
 printf 'key: [value\n' > "${work}/broken.yaml"

@@ -546,6 +546,37 @@ spec:
               clusterReader:
                 enabled: true
 
+      # The Claude monitor, see pc-dae-gitops/mac-k8s's images/claude-monitor/README.md. It watches this cluster and
+      # raises issues on this repository, labelled claude, for the Claude agent, as the pc-dae-claude-monitor GitHub App.
+      # Run only one monitor per cluster. k8s: the Kubernetes API and Flux. alerts: the /alerts webhook. Add metrics and
+      # logs when the otel, victoria-metrics and loki apps run. deploy-apps.sh writes its secrets to Vault from
+      # CLAUDE_MONITOR_APP_ID, CLAUDE_MONITOR_APP_PRIVATE_KEY, CLAUDE_MONITOR_ALERTS_TOKEN and CLAUDE_CODE_OAUTH_TOKEN
+      - name: claude-monitor
+        namespace: claude-monitor
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          claude-monitor-github:
+            app-id: ${CLAUDE_MONITOR_APP_ID}
+            private-key: ${CLAUDE_MONITOR_APP_PRIVATE_KEY}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          claude-monitor-alerts:
+            token: ${CLAUDE_MONITOR_ALERTS_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude-monitor
+            chart: ./local-cluster/apps/claude-monitor/chart
+            values:
+              clusterName: ${clusterName}
+              configRepo: ${GitHubOrg}/${GitHubRepo}
+              alerts:
+                tokenSecretName: claude-monitor-alerts
+              config:
+                modes: [k8s, alerts]
+
       # CD runners, one runner scale set per repository, cd-<owner>-<repository>, for the repository's cd.yaml to run on.
       # Only they get the write-scoped Docker Hub token, to push images to docker.io, so the Claude agent runners and the
       # general runners don't have it. DOCKER_HUB_WRITE is set by ~/.bash_creds.sh. They have no cluster access.

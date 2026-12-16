@@ -15,6 +15,10 @@
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
 #    gha-runner-scale-set chart are rendered with it, and everything, including the runner pod, is validated with
 #    kubeconform against the Kubernetes and CRD schemas. A variable with no value and no default fails the check.
+#  - Every other chart release of an app whose source is mac-k8s, i.e. with no sourceGitHubRepo, e.g. the claude-monitor
+#    app's ./local-cluster/apps/claude-monitor/chart: its values, substituted in the same way, with the cluster-config's
+#    clusterType, are rendered with helm template against pc-dae-gitops/mac-k8s's chart, and validated with kubeconform.
+#    The chart must exist in mac-k8s at MAC_K8S_REF.
 #  - Every other chart release of an app whose source is another repository, e.g. the otel, victoria-metrics, loki and
 #    grafana apps' pc-dae/observability charts: its values, substituted in the same way, with the cluster-config's
 #    clusterType as the HelmRelease passes it, are rendered with helm template against the app's source repository, at
@@ -27,7 +31,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -219,6 +223,47 @@ function release() {
     kubeconform_check "${dir}/pod.yaml" || fail "${apps}: ${app}, release ${name}: the runner pod"
 }
 
+# mac_k8s_release <apps.yaml> <app index> <release index> <cluster-config.yaml>: a chart in mac-k8s other than the
+# arc-runners chart, e.g. the claude-monitor app's
+function mac_k8s_release() {
+    local apps="$1" app_index="$2" release_index="$3" cluster_config="$4"
+    local app name namespace chart dir cluster_type
+    local prefix=".spec.defaultValues.apps[${app_index}]"
+    app="$(yq -r "${prefix}.name" "${apps}")"
+    namespace="$(yq -r "${prefix}.namespace" "${apps}")"
+    name="$(yq -r "${prefix}.releases[${release_index}].name" "${apps}")"
+    chart="$(yq -r "${prefix}.releases[${release_index}].chart" "${apps}")"
+    dir="${work}/${app}-${name}"
+    mkdir -p "${dir}"
+    echo "--- ${apps}: ${app}, release ${name}, pc-dae-gitops/mac-k8s ${MAC_K8S_REF} ${chart}"
+
+    variables "${apps}" "${app_index}" "${cluster_config}" "${dir}/variables.json"
+    yq "${prefix}.releases[${release_index}].values // {}" "${apps}" > "${dir}/raw-values.yaml"
+    if ! substitute "${dir}/variables.json" < "${dir}/raw-values.yaml" > "${dir}/values.yaml"; then
+        fail "${apps}: ${app}, release ${name}: substituting its values"
+        return
+    fi
+
+    local chart_dir
+    chart_dir="$(mac_k8s)/${chart#./}"
+    if [[ ! -d "${chart_dir}" ]]; then
+        fail "${apps}: ${app}, release ${name}: no chart ${chart} in pc-dae-gitops/mac-k8s ${MAC_K8S_REF}"
+        return
+    fi
+    local values_args=()
+    cluster_type="$(yq -r '.data.clusterType // ""' "${cluster_config}")"
+    if [[ -n "${cluster_type}" ]]; then
+        values_args+=(--set-string "clusterType=${cluster_type}")
+    fi
+    values_args+=(-f "${dir}/values.yaml")
+    if ! helm template "${name}" "${chart_dir}" --namespace "${namespace}" --kube-version "${KUBERNETES_VERSION}" \
+        "${values_args[@]}" > "${dir}/chart.yaml"; then
+        fail "${apps}: ${app}, release ${name}: helm template of ${chart}"
+        return
+    fi
+    kubeconform_check "${dir}/chart.yaml" || fail "${apps}: ${app}, release ${name}: ${chart}'s resources"
+}
+
 # source_repo <server> <org> <repository> <branch>: clones an app's source repository once, prints its directory
 function source_repo() {
     local dir
@@ -364,6 +409,8 @@ for apps in "${apps_files[@]}"; do
                 release "${apps}" "${a}" "${r}" "${cluster_config}"
             elif [[ -n "$(yq -r ".spec.defaultValues.apps[${a}].source.sourceGitHubRepo // \"\"" "${apps}")" ]]; then
                 source_release "${apps}" "${a}" "${r}" "${cluster_config}"
+            else
+                mac_k8s_release "${apps}" "${a}" "${r}" "${cluster_config}"
             fi
         done
     done

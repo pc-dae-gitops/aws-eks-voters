@@ -60,6 +60,15 @@ The observability apps in `local-cluster/apps/inputs/apps.yaml` take their secre
 export GRAFANA_ADMIN_PASSWORD=...
 ```
 
+The Claude monitor app, see [Claude monitor](#claude-monitor), takes its GitHub App's ID and private key, the token for its alert webhook, any long random string, and the Claude Code OAuth token from environment variables.
+
+```bash
+export CLAUDE_MONITOR_APP_ID=...
+export CLAUDE_MONITOR_APP_PRIVATE_KEY="$(cat ~/path/to/pc-dae-claude-monitor.private-key.pem)"
+export CLAUDE_MONITOR_ALERTS_TOKEN=... # e.g. openssl rand -hex 32, once, then keep it
+export CLAUDE_CODE_OAUTH_TOKEN=...
+```
+
 Other secrets are loaded into Vault by `secrets.sh` from JSON files in `resources/secrets`, the file path is the Vault secret name. These files are passed through `envsubst`, so reference environment variables set in your bash profile rather than putting secret values in them.
 
 ### DNS
@@ -184,6 +193,16 @@ The kind cluster runs the [observability](https://github.com/pc-dae/observabilit
 
 Set `GRAFANA_ADMIN_PASSWORD` in your bash profile, see [Secrets](#secrets), add the host names to `/etc/hosts`, see [DNS](#dns), then run `deploy-apps.sh`, which writes the Grafana admin password to Vault. Log in to Grafana as `admin`. The charts are in a public repository, so no GitHub token is needed for them. To turn on New Relic or Splunk, set the otel app's `otelNewRelic` or `otelSplunk` config to `"true"` and add its `newrelic-key` or `splunk-hec-token` secret, see the mac-k8s README.
 
+### Claude monitor
+
+The kind cluster runs the Claude monitor, the `claude-monitor` app in `local-cluster/apps/inputs/apps.yaml`, with mac-k8s's `local-cluster/apps/claude-monitor/chart`, see mac-k8s's `images/claude-monitor/README.md`. It watches the cluster, the Kubernetes API and Flux, and the alerts sent to its `/alerts` webhook, and raises issues on this repository, labelled `claude`, for the Claude agent to fix, as the `pc-dae-claude-monitor` GitHub App. It closes an issue when its problem clears. Run only one monitor per cluster.
+
+1. Create the `pc-dae-claude-monitor` GitHub App in `pc-dae-gitops`: webhook off, repository permissions Issues: Read and write and Metadata: Read-only, nothing else. Install it on this repository only and generate a private key.
+2. Set `CLAUDE_MONITOR_APP_ID`, `CLAUDE_MONITOR_APP_PRIVATE_KEY`, `CLAUDE_MONITOR_ALERTS_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` in your bash profile, see [Secrets](#secrets), then run `deploy-apps.sh`, which writes them to Vault.
+3. Check it: `flux get helmreleases -n claude-monitor` is ready, and `kubectl -n claude-monitor logs deploy/claude-monitor` shows `starting the Claude monitor` and `tracking` lines, with no errors from GitHub. `kubectl -n claude-monitor exec deploy/claude-monitor -- claude-monitor -poll -config /etc/claude-monitor/config.yaml` lists what it sees.
+
+To test it end to end, deploy something that crash loops, `kubectl create deployment crash --image=busybox -- false`. An issue labelled `claude` and `claude-monitor` appears on this repository after about a minute. Delete the deployment, `kubectl delete deployment crash`, and the issue is closed about a minute later.
+
 ## Destroy
 
 For Docker Kubernetes, reset the Kubernetes cluster using the Docker Dashboard.
@@ -197,7 +216,7 @@ The CI workflow, `.github/workflows/ci.yaml`, runs on pull requests and pushes t
 | Check | Runs when | Script |
 | --- | --- | --- |
 | YAML parses with `yq` and passes `yamllint`, with the rules in `.yamllint.yaml` | YAML under `local-cluster`, `target-cluster` or `resources` changes | `bin/ci-yaml.sh` |
-| Only the `cd-*` apps have the `dockerhub-credentials` secret or set `runner.buildkit.enabled`. No app's config or release values use the kind cluster's local registry, `localhost:5001`, and the voters apps set `votersRegistry`. Each arc-runners release's values, with their `${...}` variables substituted from the cluster's `flux/cluster-config.yaml`, are rendered with `helm template` against mac-k8s's `local-cluster/apps/arc-runners/chart` at `main`, with the upstream gha-runner-scale-set chart, and validated with `kubeconform`. Each release of a chart in an app's source repository, e.g. the observability apps', is rendered the same way against that repository at the app's `sourceBranch`, with the upstream charts its HelmReleases install, and validated with `kubeconform`, and its in-cluster service URLs must be in one of the cluster's apps' namespaces | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-apps.sh` |
+| Only the `cd-*` apps have the `dockerhub-credentials` secret or set `runner.buildkit.enabled`. No app's config or release values use the kind cluster's local registry, `localhost:5001`, and the voters apps set `votersRegistry`. Each arc-runners release's values, with their `${...}` variables substituted from the cluster's `flux/cluster-config.yaml`, are rendered with `helm template` against mac-k8s's `local-cluster/apps/arc-runners/chart` at `main`, with the upstream gha-runner-scale-set chart, and validated with `kubeconform`. Each release of another mac-k8s chart, e.g. the `claude-monitor` app's `local-cluster/apps/claude-monitor/chart`, is rendered the same way against mac-k8s at `main` and validated with `kubeconform`. Each release of a chart in an app's source repository, e.g. the observability apps', is rendered the same way against that repository at the app's `sourceBranch`, with the upstream charts its HelmReleases install, and validated with `kubeconform`, and its in-cluster service URLs must be in one of the cluster's apps' namespaces | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-apps.sh` |
 | `actionlint` | `.github/workflows` changes | |
 | `markdownlint-cli2`, with the rules in `.markdownlint-cli2.yaml` | A Markdown file changes | |
 | `shellcheck` and the scripts' tests | `bin/ci-*.sh` changes | `bin/ci-changes-test.sh`, `bin/ci-apps-test.sh` |
