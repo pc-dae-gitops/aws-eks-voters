@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
-# and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage, a cluster-config
+# and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage or with an image in the
+# kind cluster's local registry, a voters app without votersRegistry or with the local registry, a cluster-config
 # registry that isn't a host, a variable with no value and a broken YAML file fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
@@ -71,7 +72,7 @@ ${3:-}
               githubConfigSecret: example-gha
               runnerScaleSetName: $1
               region: local
-${RUNNER_IMAGE-              runnerImage: localhost:5001/arc-runner:0.4.0}
+${RUNNER_IMAGE-              runnerImage: paulcarltondae/arc-runner:0.5.0}
 $2
 APP
 }
@@ -98,6 +99,44 @@ expect fail "a non-CD app with the dockerhub-credentials secret" "${ROOT_DIR}/bi
     "$(app example "" "${SECRET}" | cluster secret)"
 expect fail "a runner set without runnerImage" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(RUNNER_IMAGE='' app example "" | cluster no-image)"
+expect fail "a runner set with an image in the kind cluster's local registry" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(RUNNER_IMAGE='              runnerImage: localhost:5001/arc-runner:0.5.0' app example "" |
+        cluster local-image)"
+
+# voters_app [<config YAML, indented for an app's config>]: a pc-dae-voters/voters app
+function voters_app() {
+    cat <<APP
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: voters
+        namespace: voters
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae-voters
+          sourceGitHubRepo: voters
+          sourceBranch: main
+          sourcePath: deploy/kind
+        config:
+          votersImageTag: "0.3.0"
+${1:-}
+APP
+}
+expect pass "a voters app with votersRegistry" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(voters_app '          votersRegistry: docker.io/paulcarltondae' | cluster voters-registry)"
+expect fail "a voters app without votersRegistry" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(voters_app | cluster voters-no-registry)"
+for registry in localhost localhost:5001 localhost:5001/voters; do
+    expect fail "a voters app with votersRegistry ${registry}" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(voters_app "          votersRegistry: ${registry}" | cluster "voters-${registry//[\/:]/-}")"
+done
+
 for registry in "" localhost localhost:5001 registry.example.com registry.example.com:5000/mirror; do
     expect pass "cluster-config registry \"${registry}\"" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
         "$(app example "" | cluster "registry-${registry//[\/:.]/-}" "${registry}")"
