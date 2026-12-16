@@ -5,6 +5,9 @@
 #    dockerhub-credentials secret, or set runner.buildkit.enabled, see the comments in local-cluster's apps.yaml.
 #  - Every arc-runners chart release sets runnerImage: the chart's default image, paulcarltondae/arc-runner:<tag>, isn't
 #    always published, and is prefixed with the cluster-config's registry.
+#  - No app's config or release values use the kind cluster's local registry, localhost[:<port>]/..., which only has the
+#    images pushed to it by hand, it isn't a pull-through cache, and the pc-dae-voters/voters apps set votersRegistry,
+#    as its manifests' default is localhost:5001, e.g. docker.io/paulcarltondae, where its CD pushes the images.
 #  - <cluster>/flux/cluster-config.yaml's registry is empty, i.e. Docker Hub, or a registry host, e.g. registry.example.com
 #    or localhost:5001, not a Docker Hub account: the arc-runners chart puts it in front of paulcarltondae/arc-runner.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
@@ -24,7 +27,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
@@ -106,6 +109,26 @@ function policy() {
     while read -r app; do
         [[ -n "${app}" ]] || continue
         fail "${apps}: ${app} doesn't set runnerImage, the arc-runners chart's default image isn't always published"
+    done <<<"${offenders}"
+
+    # shellcheck disable=SC2016 # $app is a yq variable
+    offenders="$(yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | [.config, .releases] | .. |
+        select(tag == "!!str" and test("^localhost(:[0-9]+)?(/|$)")) | $app.name + ": " + .' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app}, the kind cluster's local registry isn't a cache, it only has the images pushed to it," \
+            "use the registry the images are published to, e.g. docker.io/paulcarltondae"
+    done <<<"${offenders}"
+
+    offenders="$(yq -r '
+        .spec.defaultValues.apps // [] | .[] |
+        select(.source.sourceGitHubOrg == "pc-dae-voters" and .source.sourceGitHubRepo == "voters") |
+        select((.config.votersRegistry // "") == "") | .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} doesn't set votersRegistry, the voters manifests' default is the kind cluster's local" \
+            "registry, localhost:5001"
     done <<<"${offenders}"
 }
 

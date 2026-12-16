@@ -25,8 +25,13 @@ spec:
         config:
           # The number of people the voters-loader Job generates
           votersPeople: "1000"
-          # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
-          # voters-api/pom.xml, or its --tag
+          # The images' registry, Docker Hub, where the voters repository's CD pushes them. The deploy/kind manifests'
+          # default is the kind cluster's local registry, localhost:5001, which only has the images bin/build-images.sh
+          # pushed to it, it isn't a cache. The nodes pull docker.io images through the kind cluster's docker.io
+          # pull-through cache, the mirror extra, so they are cached when the cluster is recreated. With a corporate
+          # registry, CORP_REGISTRY, use <registry>/paulcarltondae, or <CORP_MIRROR>/paulcarltondae with a mirror
+          votersRegistry: docker.io/paulcarltondae
+          # The images' tag, a release CD pushed to Docker Hub, the voters-api version in voters-api/pom.xml
           votersImageTag: "0.1.1"
         secrets:
           # Only used when the database's data volume is initialised
