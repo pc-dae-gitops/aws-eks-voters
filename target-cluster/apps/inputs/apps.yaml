@@ -6,779 +6,774 @@ metadata:
 spec:
   type: Static
   defaultValues:
-    # All the apps are commented out while the EKS cluster's AWS account is over budget and inaccessible, so its
-    # workloads stop. Removing an app doesn't remove its infrastructure, e.g. voters' RDS database and VM, see the
-    # mac-k8s apps ResourceSet. To restore them, replace "apps: []" with the commented out "apps:"
-    # and remove the leading # from the lines below it
-    apps: []
-#    apps:
-#      # The voters API and web UI, at https://voters.${dnsSuffix}, and the voters-debug pod, with psql, from the voters
-#      # repository's deploy/eks folder, and its AWS infrastructure, the Terraform objects in its infra/aws/flux folder,
-#      # applied by tofu-controller from the same branch, see the mac-k8s README's App infrastructure. The database is
-#      # RDS, at voters-db.${dnsSuffix}, loaded by the voters repository's bin/setup-aws.sh. Its password is
-#      # VOTERS_PGPASSWORD, set it in your bash profile, RDS doesn't allow /, @, " or spaces. The app also runs the
-#      # election manager and the simulator, at https://voters.${dnsSuffix}/simulator/. The voters-api,
-#      # voters-election-manager, voters-sim-engine and voters-sim-api images are on Docker Hub, pushed by the voters
-#      # repository's bin/build-images.sh
-#      - name: voters
-#        namespace: voters
-#        source:
-#          sourceGitServer: github.com
-#          sourceGitHubOrg: pc-dae-voters
-#          sourceGitHubRepo: voters
-#          sourceBranch: main
-#          sourcePath: deploy/eks
-#        infra:
-#          path: infra/aws/flux
-#          # tofu-controller
-#          dependsOn:
-#            - core-eks
-#        config:
-#          votersRegistry: docker.io/paulcarltondae
-#          # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
-#          # voters-api/pom.xml, or its --tag
-#          votersImageTag: "0.3.0"
-#        secrets:
-#          voters-db:
-#            PGPASSWORD: ${VOTERS_PGPASSWORD}
-#            # The API's admin user's password, it always wins, see the voters repository's voters-api/README.md
-#            ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
-#          # The infrastructure's Terraform variables, the RDS database's password
-#          tf-vars:
-#            db_password: ${VOTERS_PGPASSWORD}
+    apps:
+      # The voters API and web UI, at https://voters.${dnsSuffix}, and the voters-debug pod, with psql, from the voters
+      # repository's deploy/eks folder, and its AWS infrastructure, the Terraform objects in its infra/aws/flux folder,
+      # applied by tofu-controller from the same branch, see the mac-k8s README's App infrastructure. The database is
+      # RDS, at voters-db.${dnsSuffix}, loaded by the voters repository's bin/setup-aws.sh. Its password is
+      # VOTERS_PGPASSWORD, set it in your bash profile, RDS doesn't allow /, @, " or spaces. The app also runs the
+      # election manager and the simulator, at https://voters.${dnsSuffix}/simulator/. The voters-api,
+      # voters-election-manager, voters-sim-engine and voters-sim-api images are on Docker Hub, pushed by the voters
+      # repository's bin/build-images.sh
+      - name: voters
+        namespace: voters
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae-voters
+          sourceGitHubRepo: voters
+          sourceBranch: main
+          sourcePath: deploy/eks
+        infra:
+          path: infra/aws/flux
+          # tofu-controller
+          dependsOn:
+            - core-eks
+        config:
+          votersRegistry: docker.io/paulcarltondae
+          # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
+          # voters-api/pom.xml, or its --tag
+          votersImageTag: "0.3.0"
+        secrets:
+          voters-db:
+            PGPASSWORD: ${VOTERS_PGPASSWORD}
+            # The API's admin user's password, it always wins, see the voters repository's voters-api/README.md
+            ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
+          # The infrastructure's Terraform variables, the RDS database's password
+          tf-vars:
+            db_password: ${VOTERS_PGPASSWORD}
 
-#      - name: otel
-#        namespace: otel
-#        source:
-#          sourceGitServer: github.com
-#          sourceGitHubOrg: pc-dae
-#          sourceGitHubRepo: observability
-#          sourceBranch: main
-#          sourceSecret: observability-git-token
-#        config:
-#          # Only to Loki and Mimir, there is no VictoriaMetrics on this cluster, the gateway's victoriametrics target
-#          # is off below
-#          otelNewRelic: "false"
-#          # The node and cluster collectors' victoriametrics target sends their Prometheus format metrics to the
-#          # gateway, which writes them to Mimir, not to VictoriaMetrics, see the gateway chart's targets.mimir
-#          otelVictoriaMetrics: "true"
-#          otelLoki: "true"
-#          otelMimir: "true"
-#          # No splunk app on the EKS cluster
-#          otelSplunk: "false"
-#          # EKS manages kube-controller-manager and kube-scheduler, they can't be scraped
-#          otelControlPlaneComponents: "false"
-#        secrets:
-#          splunk-hec-token:
-#            hecToken: ${SPLUNK_HEC_TOKEN}
-#          newrelic-key:
-#            licenseKey: ${NEWRELIC_LICENSE_KEY}
-#          observability-git-token:
-#            password: ${GITHUB_TOKEN_OBSERV_READ}
-#            username: git
-#        releases:
-#          - name: otel-node
-#            chart: ./otel/node/collector
-#            values:
-#              otelNamespace: ${nameSpace}
-#              clusterType: ${clusterType}
-#              clusterName: ${clusterName}${suffix:=}
-#              hostSuffix: ${suffix:=}
-#              targets:
-#                newrelic:
-#                  enabled: ${otelNewRelic:=true}
-#                splunk:
-#                  enabled: ${otelSplunk:=true}
-#                victoriametrics:
-#                  enabled: ${otelVictoriaMetrics:=false}
-#                loki:
-#                  enabled: ${otelLoki:=false}
-#          - name: otel-cluster
-#            chart: ./otel/cluster/collector
-#            values:
-#              otelNamespace: ${nameSpace}
-#              clusterType: ${clusterType}
-#              clusterName: ${clusterName}${suffix:=}
-#              hostSuffix: ${suffix:=}
-#              targets:
-#                newrelic:
-#                  enabled: ${otelNewRelic:=true}
-#                splunk:
-#                  enabled: ${otelSplunk:=true}
-#                victoriametrics:
-#                  enabled: ${otelVictoriaMetrics:=false}
-#                loki:
-#                  enabled: ${otelLoki:=false}
-#              platforms:
-#                kubernetes:
-#                  controlPlaneComponents: ${otelControlPlaneComponents:=false}
-#              # The metrics backend is Mimir, there is no VictoriaMetrics to scrape, see the observability repository's
-#              # otel README
-#              backends:
-#                victoria-metrics:
-#                  enabled: false
-#                victoria-metrics-operator:
-#                  enabled: false
-#                # Mimir's components, not its nginx gateway, which has no /metrics. podLabelValue is a regex
-#                mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/component, podLabelValue: "compactor|distributor|ingester|querier|query-frontend|query-scheduler|store-gateway|ruler|alertmanager|overrides-exporter", port: 8080}
-#          - name: otel-gateway
-#            chart: ./otel/gateway/collector
-#            values:
-#              # Room to replay its persistent sending queues' backlog, e.g. after the targets were unreachable, the
-#              # chart's computed limit is 1Gi
-#              resources:
-#                requests:
-#                  memory: 1Gi
-#                limits:
-#                  memory: 3Gi
-#              otelNamespace: ${nameSpace}
-#              clusterType: ${clusterType}
-#              clusterName: ${clusterName}${suffix:=}
-#              hostSuffix: ${suffix:=}
-#              targets:
-#                newrelic:
-#                  enabled: ${otelNewRelic:=true}
-#                splunk:
-#                  enabled: ${otelSplunk:=true}
-#                # No VictoriaMetrics on this cluster, Loki and Mimir only
-#                victoriametrics:
-#                  enabled: false
-#                # The node and cluster collectors' Prometheus format metrics, sent to Mimir using OTLP, the chart's
-#                # default endpoint, http://mimir-gateway.mimir.svc/otlp
-#                mimir:
-#                  enabled: ${otelMimir:=false}
-#                loki:
-#                  endpoint: http://loki-gateway.loki.svc/otlp # The loki chart's distributed mode gateway
-#                  enabled: ${otelLoki:=false}
-#              # The synthetic prober's endpoint, it probes the gateway through this ingress, see the synthetic-prober app
-#              canary: true
-#              canaryIngress:
-#                host: otel-gateway-metrics.${dnsSuffix}
-#                className: ${ingressClassName}
-#                annotations:
-#                  cert-manager.io/cluster-issuer: local-ca-issuer
-#                tlsSecretName: otel-gateway-metrics-tls
+      - name: otel
+        namespace: otel
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+          sourceSecret: observability-git-token
+        config:
+          # Only to Loki and Mimir, there is no VictoriaMetrics on this cluster, the gateway's victoriametrics target
+          # is off below
+          otelNewRelic: "false"
+          # The node and cluster collectors' victoriametrics target sends their Prometheus format metrics to the
+          # gateway, which writes them to Mimir, not to VictoriaMetrics, see the gateway chart's targets.mimir
+          otelVictoriaMetrics: "true"
+          otelLoki: "true"
+          otelMimir: "true"
+          # No splunk app on the EKS cluster
+          otelSplunk: "false"
+          # EKS manages kube-controller-manager and kube-scheduler, they can't be scraped
+          otelControlPlaneComponents: "false"
+        secrets:
+          splunk-hec-token:
+            hecToken: ${SPLUNK_HEC_TOKEN}
+          newrelic-key:
+            licenseKey: ${NEWRELIC_LICENSE_KEY}
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+        releases:
+          - name: otel-node
+            chart: ./otel/node/collector
+            values:
+              otelNamespace: ${nameSpace}
+              clusterType: ${clusterType}
+              clusterName: ${clusterName}${suffix:=}
+              hostSuffix: ${suffix:=}
+              targets:
+                newrelic:
+                  enabled: ${otelNewRelic:=true}
+                splunk:
+                  enabled: ${otelSplunk:=true}
+                victoriametrics:
+                  enabled: ${otelVictoriaMetrics:=false}
+                loki:
+                  enabled: ${otelLoki:=false}
+          - name: otel-cluster
+            chart: ./otel/cluster/collector
+            values:
+              otelNamespace: ${nameSpace}
+              clusterType: ${clusterType}
+              clusterName: ${clusterName}${suffix:=}
+              hostSuffix: ${suffix:=}
+              targets:
+                newrelic:
+                  enabled: ${otelNewRelic:=true}
+                splunk:
+                  enabled: ${otelSplunk:=true}
+                victoriametrics:
+                  enabled: ${otelVictoriaMetrics:=false}
+                loki:
+                  enabled: ${otelLoki:=false}
+              platforms:
+                kubernetes:
+                  controlPlaneComponents: ${otelControlPlaneComponents:=false}
+              # The metrics backend is Mimir, there is no VictoriaMetrics to scrape, see the observability repository's
+              # otel README
+              backends:
+                victoria-metrics:
+                  enabled: false
+                victoria-metrics-operator:
+                  enabled: false
+                # Mimir's components, not its nginx gateway, which has no /metrics. podLabelValue is a regex
+                mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/component, podLabelValue: "compactor|distributor|ingester|querier|query-frontend|query-scheduler|store-gateway|ruler|alertmanager|overrides-exporter", port: 8080}
+          - name: otel-gateway
+            chart: ./otel/gateway/collector
+            values:
+              # Room to replay its persistent sending queues' backlog, e.g. after the targets were unreachable, the
+              # chart's computed limit is 1Gi
+              resources:
+                requests:
+                  memory: 1Gi
+                limits:
+                  memory: 3Gi
+              otelNamespace: ${nameSpace}
+              clusterType: ${clusterType}
+              clusterName: ${clusterName}${suffix:=}
+              hostSuffix: ${suffix:=}
+              targets:
+                newrelic:
+                  enabled: ${otelNewRelic:=true}
+                splunk:
+                  enabled: ${otelSplunk:=true}
+                # No VictoriaMetrics on this cluster, Loki and Mimir only
+                victoriametrics:
+                  enabled: false
+                # The node and cluster collectors' Prometheus format metrics, sent to Mimir using OTLP, the chart's
+                # default endpoint, http://mimir-gateway.mimir.svc/otlp
+                mimir:
+                  enabled: ${otelMimir:=false}
+                loki:
+                  endpoint: http://loki-gateway.loki.svc/otlp  # The loki chart's distributed mode gateway
+                  enabled: ${otelLoki:=false}
+              # The synthetic prober's endpoint, it probes the gateway through this ingress, see the synthetic-prober app
+              canary: true
+              canaryIngress:
+                host: otel-gateway-metrics.${dnsSuffix}
+                className: ${ingressClassName}
+                annotations:
+                  cert-manager.io/cluster-issuer: local-ca-issuer
+                tlsSecretName: otel-gateway-metrics-tls
 
-#      - name: loki
-#        namespace: loki
-#        source:
-#          sourceGitServer: github.com
-#          sourceGitHubOrg: pc-dae
-#          sourceGitHubRepo: observability
-#          sourceBranch: main
-#          sourceSecret: observability-git-token
-#        secrets:
-#          observability-git-token:
-#            password: ${GITHUB_TOKEN_OBSERV_READ}
-#            username: git
-#        releases:
-#          - name: loki
-#            chart: ./loki/loki
-#            timeout: 20m # Longer than upstream.loki.timeout, as this release waits for loki-upstream
-#            values:
-#              # Loki microservices behind the loki-gateway, with bundled MinIO object storage
-#              mode: distributed
-#              upstream:
-#                loki:
-#                  timeout: 15m # The distributed install takes longer than the default 5m, a timeout reinstalls it
-#              loki:
-#                ingress:
-#                  enabled: true # Routed to the loki-gateway in distributed mode
-#                  ingressClassName: ${ingressClassName}
-#                  annotations:
-#                    cert-manager.io/cluster-issuer: local-ca-issuer
-#                  hosts:
-#                    - loki.${dnsSuffix}
-#                  tls:
-#                    - secretName: loki-tls
-#                      hosts:
-#                        - loki.${dnsSuffix}
+      - name: loki
+        namespace: loki
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+          sourceSecret: observability-git-token
+        secrets:
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+        releases:
+          - name: loki
+            chart: ./loki/loki
+            timeout: 20m  # Longer than upstream.loki.timeout, as this release waits for loki-upstream
+            values:
+              # Loki microservices behind the loki-gateway, with bundled MinIO object storage
+              mode: distributed
+              upstream:
+                loki:
+                  timeout: 15m  # The distributed install takes longer than the default 5m, a timeout reinstalls it
+              loki:
+                ingress:
+                  enabled: true  # Routed to the loki-gateway in distributed mode
+                  ingressClassName: ${ingressClassName}
+                  annotations:
+                    cert-manager.io/cluster-issuer: local-ca-issuer
+                  hosts:
+                    - loki.${dnsSuffix}
+                  tls:
+                    - secretName: loki-tls
+                      hosts:
+                        - loki.${dnsSuffix}
 
-#      # Grafana Mimir, this cluster's metrics store, there is no VictoriaMetrics, with bundled MinIO and Kafka
-#      - name: mimir
-#        namespace: mimir
-#        source:
-#          sourceGitServer: github.com
-#          sourceGitHubOrg: pc-dae
-#          sourceGitHubRepo: observability
-#          sourceBranch: main
-#          sourceSecret: observability-git-token
-#        secrets:
-#          observability-git-token:
-#            password: ${GITHUB_TOKEN_OBSERV_READ}
-#            username: git
-#        releases:
-#          - name: mimir
-#            chart: ./mimir/mimir
-#            timeout: 20m # The ingesters and store-gateways start one zone at a time
-#            values:
-#              mimir-distributed:
-#                gateway:
-#                  ingress:
-#                    enabled: true
-#                    ingressClassName: ${ingressClassName}
-#                    annotations:
-#                      cert-manager.io/cluster-issuer: local-ca-issuer
-#                    hosts:
-#                      - host: mimir.${dnsSuffix}
-#                        paths:
-#                          - path: /
-#                            pathType: Prefix
-#                    tls:
-#                      - secretName: mimir-tls
-#                        hosts:
-#                          - mimir.${dnsSuffix}
+      # Grafana Mimir, this cluster's metrics store, there is no VictoriaMetrics, with bundled MinIO and Kafka
+      - name: mimir
+        namespace: mimir
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+          sourceSecret: observability-git-token
+        secrets:
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+        releases:
+          - name: mimir
+            chart: ./mimir/mimir
+            timeout: 20m  # The ingesters and store-gateways start one zone at a time
+            values:
+              mimir-distributed:
+                gateway:
+                  ingress:
+                    enabled: true
+                    ingressClassName: ${ingressClassName}
+                    annotations:
+                      cert-manager.io/cluster-issuer: local-ca-issuer
+                    hosts:
+                      - host: mimir.${dnsSuffix}
+                        paths:
+                          - path: /
+                            pathType: Prefix
+                    tls:
+                      - secretName: mimir-tls
+                        hosts:
+                          - mimir.${dnsSuffix}
 
-#      - name: grafana
-#        namespace: grafana
-#        source:
-#          sourceGitServer: github.com
-#          sourceGitHubOrg: pc-dae
-#          sourceGitHubRepo: observability
-#          sourceBranch: main
-#          sourceSecret: observability-git-token
-#        secrets:
-#          observability-git-token:
-#            password: ${GITHUB_TOKEN_OBSERV_READ}
-#            username: git
-#          grafana-admin: # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
-#            admin-user: admin
-#            admin-password: ${GRAFANA_ADMIN_PASSWORD}
-#          # The pc-dae-claude-mon App's private key, set GITHUB_CLAUDE_MON_APP_PRIVATE_KEY in your bash profile. The
-#          # chart's External Secrets GithubAccessToken generator mints the App's installation tokens with it, for the
-#          # GitHub alert contact point below
-#          github-alerts-app:
-#            private-key: ${GITHUB_CLAUDE_MON_APP_PRIVATE_KEY}
-#        releases:
-#          - name: grafana
-#            chart: ./grafana/grafana
-#            values:
-#              # Sends this cluster's alerts to this repository as repository_dispatch events, which its
-#              # .github/workflows/alerts.yaml turns into issues for the Claude agent, see the observability
-#              # repository's grafana/README.md and mac-k8s's alerts/README.md. The token is the pc-dae-claude-mon App's,
-#              # limited to Contents write on this repository and refreshed every 30 minutes, it needs External Secrets
-#              # Operator v0.10 or later. Only this cluster runs Grafana, add k8s-paul-carlton-pauls-macbook-air to
-#              # clusters if the kind cluster's telemetry is sent here
-#              alerting:
-#                github:
-#                  enabled: true
-#                  app:
-#                    enabled: true
-#                    # The pc-dae-claude-mon App's App ID and installation ID on pc-dae-gitops, from cluster-config,
-#                    # which setup.sh writes from GITHUB_CLAUDE_MON_APP_ID and GITHUB_CLAUDE_MON_APP_INSTALL_ID in your
-#                    # bash profile. The chart doesn't render while they aren't numbers
-#                    appId: "${claudeMonAppId}"
-#                    installationId: "${claudeMonAppInstallId}"
-#                    privateKeySecret:
-#                      name: github-alerts-app
-#                      key: private-key
-#                  repositories:
-#                    - name: ${GitHubRepo}
-#                      repository: ${GitHubOrg}/${GitHubRepo}
-#                      clusters:
-#                        - ${clusterName}
-#                  default: ${GitHubRepo}
-#              datasources:
-#                default: mimir # uid of Grafana's default data source
-#                victoriametrics:
-#                  enabled: false # No VictoriaMetrics on this cluster, Mimir is the metrics data source
-#                mimir:
-#                  enabled: true
-#                loki:
-#                  url: http://loki-gateway.loki.svc
-#              grafana:
-#                admin:
-#                  existingSecret: grafana-admin
-#                ingress:
-#                  enabled: true
-#                  ingressClassName: ${ingressClassName}
-#                  annotations:
-#                    cert-manager.io/cluster-issuer: local-ca-issuer
-#                  hosts:
-#                    - grafana.${dnsSuffix}
-#                  tls:
-#                    - secretName: grafana-tls
-#                      hosts:
-#                        - grafana.${dnsSuffix}
+      - name: grafana
+        namespace: grafana
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+          sourceSecret: observability-git-token
+        secrets:
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+          grafana-admin:  # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
+            admin-user: admin
+            admin-password: ${GRAFANA_ADMIN_PASSWORD}
+          # The pc-dae-claude-mon App's private key, set GITHUB_CLAUDE_MON_APP_PRIVATE_KEY in your bash profile. The
+          # chart's External Secrets GithubAccessToken generator mints the App's installation tokens with it, for the
+          # GitHub alert contact point below
+          github-alerts-app:
+            private-key: ${GITHUB_CLAUDE_MON_APP_PRIVATE_KEY}
+        releases:
+          - name: grafana
+            chart: ./grafana/grafana
+            values:
+              # Sends this cluster's alerts to this repository as repository_dispatch events, which its
+              # .github/workflows/alerts.yaml turns into issues for the Claude agent, see the observability
+              # repository's grafana/README.md and mac-k8s's alerts/README.md. The token is the pc-dae-claude-mon App's,
+              # limited to Contents write on this repository and refreshed every 30 minutes, it needs External Secrets
+              # Operator v0.10 or later. Only this cluster runs Grafana, add k8s-paul-carlton-pauls-macbook-air to
+              # clusters if the kind cluster's telemetry is sent here
+              alerting:
+                github:
+                  enabled: true
+                  app:
+                    enabled: true
+                    # The pc-dae-claude-mon App's App ID and installation ID on pc-dae-gitops, from cluster-config,
+                    # which setup.sh writes from GITHUB_CLAUDE_MON_APP_ID and GITHUB_CLAUDE_MON_APP_INSTALL_ID in your
+                    # bash profile. The chart doesn't render while they aren't numbers
+                    appId: "${claudeMonAppId}"
+                    installationId: "${claudeMonAppInstallId}"
+                    privateKeySecret:
+                      name: github-alerts-app
+                      key: private-key
+                  repositories:
+                    - name: ${GitHubRepo}
+                      repository: ${GitHubOrg}/${GitHubRepo}
+                      clusters:
+                        - ${clusterName}
+                  default: ${GitHubRepo}
+              datasources:
+                default: mimir  # uid of Grafana's default data source
+                victoriametrics:
+                  enabled: false  # No VictoriaMetrics on this cluster, Mimir is the metrics data source
+                mimir:
+                  enabled: true
+                loki:
+                  url: http://loki-gateway.loki.svc
+              grafana:
+                admin:
+                  existingSecret: grafana-admin
+                ingress:
+                  enabled: true
+                  ingressClassName: ${ingressClassName}
+                  annotations:
+                    cert-manager.io/cluster-issuer: local-ca-issuer
+                  hosts:
+                    - grafana.${dnsSuffix}
+                  tls:
+                    - secretName: grafana-tls
+                      hosts:
+                        - grafana.${dnsSuffix}
 
 
-#      # Probes the otel gateway of each cluster with canary enabled, found in Mimir, see the observability repository's
-#      # synthetic/prober/README.md. The results are on Grafana's Synthetic Probes dashboard. The kind cluster's gateway
-#      # isn't reachable from this cluster, so it shows amber unless its ingress is made reachable
-#      - name: synthetic-prober
-#        namespace: synthetic
-#        source:
-#          sourceGitServer: github.com
-#          sourceGitHubOrg: pc-dae
-#          sourceGitHubRepo: observability
-#          sourceBranch: main
-#          sourceSecret: observability-git-token
-#        secrets:
-#          observability-git-token:
-#            password: ${GITHUB_TOKEN_OBSERV_READ}
-#            username: git
-#        releases:
-#          - name: synthetic-prober
-#            chart: ./synthetic/prober/chart
-#            values:
-#              discovery:
-#                type: prometheus
-#                prometheus:
-#                  url: http://mimir-gateway.mimir.svc/prometheus
-#              # The gateways' ingress certificates are issued by local-ca-issuer
-#              customCA:
-#                enabled: true
-#                configMapName: ${vaultCaConfigMap}
-#                key: ${vaultCaKey}
-#              worker:
-#                urlOverrides:
-#                  ${clusterName}${suffix:=}: https://otel-gateway-metrics.${dnsSuffix}/v1/metrics
-#                  k8s-paul-carlton-pauls-macbook-air: https://otel-gateway-metrics.kubernetes.local.internal/v1/metrics
+      # Probes the otel gateway of each cluster with canary enabled, found in Mimir, see the observability repository's
+      # synthetic/prober/README.md. The results are on Grafana's Synthetic Probes dashboard. The kind cluster's gateway
+      # isn't reachable from this cluster, so it shows amber unless its ingress is made reachable
+      - name: synthetic-prober
+        namespace: synthetic
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+          sourceSecret: observability-git-token
+        secrets:
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+        releases:
+          - name: synthetic-prober
+            chart: ./synthetic/prober/chart
+            values:
+              discovery:
+                type: prometheus
+                prometheus:
+                  url: http://mimir-gateway.mimir.svc/prometheus
+              # The gateways' ingress certificates are issued by local-ca-issuer
+              customCA:
+                enabled: true
+                configMapName: ${vaultCaConfigMap}
+                key: ${vaultCaKey}
+              worker:
+                urlOverrides:
+                  ${clusterName}${suffix:=}: https://otel-gateway-metrics.${dnsSuffix}/v1/metrics
+                  k8s-paul-carlton-pauls-macbook-air: https://otel-gateway-metrics.kubernetes.local.internal/v1/metrics
 
-#      - name: arc-controller
-#        namespace: arc-system
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: arc-controller
-#            chart: ./local-cluster/apps/arc-runners-controller/chart
+      - name: arc-controller
+        namespace: arc-system
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: arc-controller
+            chart: ./local-cluster/apps/arc-runners-controller/chart
 
-#      - name: pc-dae-observability-local-runners
-#        namespace: arc-pc-dae-observability-runners
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-observability-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: pc-dae
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae/observability
-#              githubConfigSecret: pc-dae-observability-gha
-#              runnerScaleSetName: aws-pc-dae-observability-runners
-#              minRunners: 2
-#              maxRunners: 6
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
+      - name: pc-dae-observability-local-runners
+        namespace: arc-pc-dae-observability-runners
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-observability-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-observability-gha
+              runnerScaleSetName: aws-pc-dae-observability-runners
+              minRunners: 2
+              maxRunners: 6
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
 
-#      - name: pc-dae-voters-voters-local-runners
-#        namespace: arc-pc-dae-voters-voters-runners
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-voters-voters-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: pc-dae
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae-voters/voters
-#              githubConfigSecret: pc-dae-voters-voters-gha
-#              runnerScaleSetName: aws-pc-dae-voters-voters-runners
-#              minRunners: 2
-#              maxRunners: 6
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
+      - name: pc-dae-voters-voters-local-runners
+        namespace: arc-pc-dae-voters-voters-runners
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-voters-voters-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-voters/voters
+              githubConfigSecret: pc-dae-voters-voters-gha
+              runnerScaleSetName: aws-pc-dae-voters-voters-runners
+              minRunners: 2
+              maxRunners: 6
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
 
-#      - name: pc-dae-gitops-mac-k8s-local-runners
-#        namespace: arc-pc-dae-gitops-mac-k8s-runners
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-gitops-mac-k8s-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: pc-dae
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
-#              githubConfigSecret: pc-dae-gitops-mac-k8s-gha
-#              runnerScaleSetName: aws-pc-dae-gitops-mac-k8s-runners
-#              minRunners: 2
-#              maxRunners: 6
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
+      - name: pc-dae-gitops-mac-k8s-local-runners
+        namespace: arc-pc-dae-gitops-mac-k8s-runners
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-mac-k8s-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
+              githubConfigSecret: pc-dae-gitops-mac-k8s-gha
+              runnerScaleSetName: aws-pc-dae-gitops-mac-k8s-runners
+              minRunners: 2
+              maxRunners: 6
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
 
-#      # Claude agent runners, one runner scale set per repository, aws-claude-<owner>-<repository>. The kind cluster's
-#      # are claude-<owner>-<repository>, so both clusters can run a repository's scale set, and the repository's
-#      # CLAUDE_AGENT_RUNNER Actions variable chooses which its agent, merge and reviewer jobs run on, e.g.
-#      # gh variable set CLAUDE_AGENT_RUNNER --repo pc-dae-voters/voters --body aws-claude-pc-dae-voters-voters, see the
-#      # Claude agent section of pc-dae-gitops/mac-k8s's README. Unset it to go back to the kind cluster's. They read this
-#      # cluster, except secrets, and get the Claude Code OAuth token, which deploy-apps.sh writes to this cluster's Vault
-#      # from CLAUDE_CODE_OAUTH_TOKEN. They use claude-runner-sa, not arc-runner-sa. No runner.cache, it is a kind
-#      # hostPath volume
+      # Claude agent runners, one runner scale set per repository, aws-claude-<owner>-<repository>. The kind cluster's
+      # are claude-<owner>-<repository>, so both clusters can run a repository's scale set, and the repository's
+      # CLAUDE_AGENT_RUNNER Actions variable chooses which its agent, merge and reviewer jobs run on, e.g.
+      # gh variable set CLAUDE_AGENT_RUNNER --repo pc-dae-voters/voters --body aws-claude-pc-dae-voters-voters, see the
+      # Claude agent section of pc-dae-gitops/mac-k8s's README. Unset it to go back to the kind cluster's. They read this
+      # cluster, except secrets, and get the Claude Code OAuth token, which deploy-apps.sh writes to this cluster's Vault
+      # from CLAUDE_CODE_OAUTH_TOKEN. They use claude-runner-sa, not arc-runner-sa. No runner.cache, it is a kind
+      # hostPath volume
 
-#      - name: claude-pc-dae-observability
-#        namespace: claude-pc-dae-observability
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-observability-claude-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
-#          claude-code-oauth-token:
-#            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: claude
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae/observability
-#              githubConfigSecret: pc-dae-observability-claude-gha
-#              runnerScaleSetName: aws-claude-pc-dae-observability
-#              minRunners: 0
-#              maxRunners: 3
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
-#              runner:
-#                serviceAccountName: claude-runner-sa
-#                jobPodRbac: false
-#                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-#                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
-#                resources:
-#                  requests:
-#                    cpu: 500m
-#                    memory: 1Gi
-#                  limits:
-#                    cpu: "4"
-#                    memory: 8Gi
-#                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
-#                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
-#                # cluster access is read-only
-#                containerSecurityContext:
-#                  allowPrivilegeEscalation: true
-#                  capabilities:
-#                    drop: []
-#                envFromSecrets:
-#                  - claude-code-oauth-token
-#                extraEnv:
-#                  - name: CLAUDE_AGENT_CLUSTER
-#                    value: ${clusterName}
-#                  - name: CLAUDE_AGENT_CONFIG_REPO
-#                    value: ${GitHubOrg}/${GitHubRepo}
-#              clusterReader:
-#                enabled: true
+      - name: claude-pc-dae-observability
+        namespace: claude-pc-dae-observability
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-observability-claude-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-observability-claude-gha
+              runnerScaleSetName: aws-claude-pc-dae-observability
+              minRunners: 0
+              maxRunners: 3
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                serviceAccountName: claude-runner-sa
+                jobPodRbac: false
+                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
+                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi
+                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
+                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
+                # cluster access is read-only
+                containerSecurityContext:
+                  allowPrivilegeEscalation: true
+                  capabilities:
+                    drop: []
+                envFromSecrets:
+                  - claude-code-oauth-token
+                extraEnv:
+                  - name: CLAUDE_AGENT_CLUSTER
+                    value: ${clusterName}
+                  - name: CLAUDE_AGENT_CONFIG_REPO
+                    value: ${GitHubOrg}/${GitHubRepo}
+              clusterReader:
+                enabled: true
 
-#      - name: claude-pc-dae-voters-voters
-#        namespace: claude-pc-dae-voters-voters
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-voters-voters-claude-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
-#          claude-code-oauth-token:
-#            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: claude
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae-voters/voters
-#              githubConfigSecret: pc-dae-voters-voters-claude-gha
-#              runnerScaleSetName: aws-claude-pc-dae-voters-voters
-#              minRunners: 0
-#              maxRunners: 3
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
-#              runner:
-#                serviceAccountName: claude-runner-sa
-#                jobPodRbac: false
-#                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-#                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
-#                resources:
-#                  requests:
-#                    cpu: 500m
-#                    memory: 1Gi
-#                  limits:
-#                    cpu: "4"
-#                    memory: 8Gi
-#                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
-#                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
-#                # cluster access is read-only
-#                containerSecurityContext:
-#                  allowPrivilegeEscalation: true
-#                  capabilities:
-#                    drop: []
-#                envFromSecrets:
-#                  - claude-code-oauth-token
-#                extraEnv:
-#                  - name: CLAUDE_AGENT_CLUSTER
-#                    value: ${clusterName}
-#                  - name: CLAUDE_AGENT_CONFIG_REPO
-#                    value: ${GitHubOrg}/${GitHubRepo}
-#              clusterReader:
-#                enabled: true
+      - name: claude-pc-dae-voters-voters
+        namespace: claude-pc-dae-voters-voters
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-voters-voters-claude-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-voters/voters
+              githubConfigSecret: pc-dae-voters-voters-claude-gha
+              runnerScaleSetName: aws-claude-pc-dae-voters-voters
+              minRunners: 0
+              maxRunners: 3
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                serviceAccountName: claude-runner-sa
+                jobPodRbac: false
+                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
+                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi
+                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
+                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
+                # cluster access is read-only
+                containerSecurityContext:
+                  allowPrivilegeEscalation: true
+                  capabilities:
+                    drop: []
+                envFromSecrets:
+                  - claude-code-oauth-token
+                extraEnv:
+                  - name: CLAUDE_AGENT_CLUSTER
+                    value: ${clusterName}
+                  - name: CLAUDE_AGENT_CONFIG_REPO
+                    value: ${GitHubOrg}/${GitHubRepo}
+              clusterReader:
+                enabled: true
 
-#      - name: claude-pc-dae-gitops-mac-k8s
-#        namespace: claude-pc-dae-gitops-mac-k8s
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-gitops-mac-k8s-claude-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-#          claude-code-oauth-token:
-#            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: claude
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
-#              githubConfigSecret: pc-dae-gitops-mac-k8s-claude-gha
-#              runnerScaleSetName: aws-claude-pc-dae-gitops-mac-k8s
-#              minRunners: 0
-#              maxRunners: 3
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
-#              runner:
-#                serviceAccountName: claude-runner-sa
-#                jobPodRbac: false
-#                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-#                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
-#                resources:
-#                  requests:
-#                    cpu: 500m
-#                    memory: 1Gi
-#                  limits:
-#                    cpu: "4"
-#                    memory: 8Gi
-#                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
-#                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
-#                # cluster access is read-only
-#                containerSecurityContext:
-#                  allowPrivilegeEscalation: true
-#                  capabilities:
-#                    drop: []
-#                envFromSecrets:
-#                  - claude-code-oauth-token
-#                extraEnv:
-#                  - name: CLAUDE_AGENT_CLUSTER
-#                    value: ${clusterName}
-#                  - name: CLAUDE_AGENT_CONFIG_REPO
-#                    value: ${GitHubOrg}/${GitHubRepo}
-#              clusterReader:
-#                enabled: true
+      - name: claude-pc-dae-gitops-mac-k8s
+        namespace: claude-pc-dae-gitops-mac-k8s
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-mac-k8s-claude-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
+              githubConfigSecret: pc-dae-gitops-mac-k8s-claude-gha
+              runnerScaleSetName: aws-claude-pc-dae-gitops-mac-k8s
+              minRunners: 0
+              maxRunners: 3
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                serviceAccountName: claude-runner-sa
+                jobPodRbac: false
+                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
+                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi
+                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
+                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
+                # cluster access is read-only
+                containerSecurityContext:
+                  allowPrivilegeEscalation: true
+                  capabilities:
+                    drop: []
+                envFromSecrets:
+                  - claude-code-oauth-token
+                extraEnv:
+                  - name: CLAUDE_AGENT_CLUSTER
+                    value: ${clusterName}
+                  - name: CLAUDE_AGENT_CONFIG_REPO
+                    value: ${GitHubOrg}/${GitHubRepo}
+              clusterReader:
+                enabled: true
 
-#      - name: claude-pc-dae-gitops-aws-eks-voters
-#        namespace: claude-pc-dae-gitops-aws-eks-voters
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-gitops-aws-eks-voters-claude-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-#          claude-code-oauth-token:
-#            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: claude
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae-gitops/aws-eks-voters
-#              githubConfigSecret: pc-dae-gitops-aws-eks-voters-claude-gha
-#              runnerScaleSetName: aws-claude-pc-dae-gitops-aws-eks-voters
-#              minRunners: 0
-#              maxRunners: 3
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
-#              runner:
-#                serviceAccountName: claude-runner-sa
-#                jobPodRbac: false
-#                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-#                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
-#                resources:
-#                  requests:
-#                    cpu: 500m
-#                    memory: 1Gi
-#                  limits:
-#                    cpu: "4"
-#                    memory: 8Gi
-#                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
-#                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
-#                # cluster access is read-only
-#                containerSecurityContext:
-#                  allowPrivilegeEscalation: true
-#                  capabilities:
-#                    drop: []
-#                envFromSecrets:
-#                  - claude-code-oauth-token
-#                extraEnv:
-#                  - name: CLAUDE_AGENT_CLUSTER
-#                    value: ${clusterName}
-#                  - name: CLAUDE_AGENT_CONFIG_REPO
-#                    value: ${GitHubOrg}/${GitHubRepo}
-#              clusterReader:
-#                enabled: true
+      - name: claude-pc-dae-gitops-aws-eks-voters
+        namespace: claude-pc-dae-gitops-aws-eks-voters
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-aws-eks-voters-claude-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          claude-code-oauth-token:
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/aws-eks-voters
+              githubConfigSecret: pc-dae-gitops-aws-eks-voters-claude-gha
+              runnerScaleSetName: aws-claude-pc-dae-gitops-aws-eks-voters
+              minRunners: 0
+              maxRunners: 3
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                serviceAccountName: claude-runner-sa
+                jobPodRbac: false
+                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
+                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi
+                # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
+                # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
+                # cluster access is read-only
+                containerSecurityContext:
+                  allowPrivilegeEscalation: true
+                  capabilities:
+                    drop: []
+                envFromSecrets:
+                  - claude-code-oauth-token
+                extraEnv:
+                  - name: CLAUDE_AGENT_CLUSTER
+                    value: ${clusterName}
+                  - name: CLAUDE_AGENT_CONFIG_REPO
+                    value: ${GitHubOrg}/${GitHubRepo}
+              clusterReader:
+                enabled: true
 
-#      # CD runners, one runner scale set per repository, aws-cd-<owner>-<repository>, beside the kind cluster's
-#      # cd-<owner>-<repository>, for the repository's cd.yaml to publish from. Its publish job's runs-on names the kind
-#      # cluster's, so it needs a variable to choose this one, as CLAUDE_AGENT_RUNNER does for the agent. Only they get
-#      # the write-scoped Docker Hub token, DOCKER_HUB_WRITE, and they have no cluster access. They build images with the
-#      # arc-runners chart's rootless BuildKit sidecar, which runs with Unconfined seccomp and AppArmor profiles, so the
-#      # cd-* namespaces must not enforce the restricted Pod Security Standard. No runner.cache, they publish with
-#      # credentials
+      # CD runners, one runner scale set per repository, aws-cd-<owner>-<repository>, beside the kind cluster's
+      # cd-<owner>-<repository>, for the repository's cd.yaml to publish from. Its publish job's runs-on names the kind
+      # cluster's, so it needs a variable to choose this one, as CLAUDE_AGENT_RUNNER does for the agent. Only they get
+      # the write-scoped Docker Hub token, DOCKER_HUB_WRITE, and they have no cluster access. They build images with the
+      # arc-runners chart's rootless BuildKit sidecar, which runs with Unconfined seccomp and AppArmor profiles, so the
+      # cd-* namespaces must not enforce the restricted Pod Security Standard. No runner.cache, they publish with
+      # credentials
 
-#      - name: cd-pc-dae-observability
-#        namespace: cd-pc-dae-observability
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-observability-cd-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
-#          dockerhub-credentials:
-#            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
-#            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: cd
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae/observability
-#              githubConfigSecret: pc-dae-observability-cd-gha
-#              runnerScaleSetName: aws-cd-pc-dae-observability
-#              minRunners: 0
-#              maxRunners: 3
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
-#              runner:
-#                envFromSecrets:
-#                  - dockerhub-credentials
-#                buildkit:
-#                  enabled: true
+      - name: cd-pc-dae-observability
+        namespace: cd-pc-dae-observability
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-observability-cd-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          dockerhub-credentials:
+            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
+            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: cd
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae/observability
+              githubConfigSecret: pc-dae-observability-cd-gha
+              runnerScaleSetName: aws-cd-pc-dae-observability
+              minRunners: 0
+              maxRunners: 3
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                envFromSecrets:
+                  - dockerhub-credentials
+                buildkit:
+                  enabled: true
 
-#      - name: cd-pc-dae-voters-voters
-#        namespace: cd-pc-dae-voters-voters
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-voters-voters-cd-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
-#          dockerhub-credentials:
-#            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
-#            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: cd
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae-voters/voters
-#              githubConfigSecret: pc-dae-voters-voters-cd-gha
-#              runnerScaleSetName: aws-cd-pc-dae-voters-voters
-#              minRunners: 0
-#              maxRunners: 3
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
-#              runner:
-#                envFromSecrets:
-#                  - dockerhub-credentials
-#                buildkit:
-#                  enabled: true
+      - name: cd-pc-dae-voters-voters
+        namespace: cd-pc-dae-voters-voters
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-voters-voters-cd-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
+          dockerhub-credentials:
+            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
+            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: cd
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-voters/voters
+              githubConfigSecret: pc-dae-voters-voters-cd-gha
+              runnerScaleSetName: aws-cd-pc-dae-voters-voters
+              minRunners: 0
+              maxRunners: 3
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                envFromSecrets:
+                  - dockerhub-credentials
+                buildkit:
+                  enabled: true
 
-#      - name: cd-pc-dae-gitops-mac-k8s
-#        namespace: cd-pc-dae-gitops-mac-k8s
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          arc-runners/pc-dae-gitops-mac-k8s-cd-gha:
-#            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
-#            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
-#            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-#          dockerhub-credentials:
-#            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
-#            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: cd
-#            chart: ./local-cluster/apps/arc-runners/chart
-#            values:
-#              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
-#              githubConfigSecret: pc-dae-gitops-mac-k8s-cd-gha
-#              runnerScaleSetName: aws-cd-pc-dae-gitops-mac-k8s
-#              minRunners: 0
-#              maxRunners: 3
-#              region: aws
-#              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1 # The chart's default is the kind registry's
-#              storageClass: ${storageClass}
-#              clusterType: ${clusterType}
-#              runner:
-#                envFromSecrets:
-#                  - dockerhub-credentials
-#                buildkit:
-#                  enabled: true
+      - name: cd-pc-dae-gitops-mac-k8s
+        namespace: cd-pc-dae-gitops-mac-k8s
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-mac-k8s-cd-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          dockerhub-credentials:
+            DOCKERHUB_USERNAME: ${DOCKERHUB_USER}
+            DOCKERHUB_TOKEN: ${DOCKER_HUB_WRITE}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: cd
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/mac-k8s
+              githubConfigSecret: pc-dae-gitops-mac-k8s-cd-gha
+              runnerScaleSetName: aws-cd-pc-dae-gitops-mac-k8s
+              minRunners: 0
+              maxRunners: 3
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              runner:
+                envFromSecrets:
+                  - dockerhub-credentials
+                buildkit:
+                  enabled: true
 
-#      - name: consul
-#        namespace: consul
-#        source:
-#          sourceSecret: gitops-read
-#        secrets:
-#          gitops-read:
-#            username: git
-#            password: ${GITHUB_TOKEN_GITOPS_READ}
-#        releases:
-#          - name: consul
-#            chart: ./local-cluster/apps/consul/chart
-#            values:
-#              server:
-#                storageClass: ${storageClass}
+      - name: consul
+        namespace: consul
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: consul
+            chart: ./local-cluster/apps/consul/chart
+            values:
+              server:
+                storageClass: ${storageClass}
