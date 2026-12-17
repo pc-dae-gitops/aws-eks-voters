@@ -4,14 +4,15 @@
 # and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage or with an image in the
 # kind cluster's local registry, a Claude agent runner set without runner.resources' requests and limits, a voters app
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
-# runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a cluster-config
+# runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
+# cluster that isn't kind without listener requests or with a listener CPU request over 100m, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.6
+# Version: 1.7
 
 set -euo pipefail
 
@@ -135,10 +136,35 @@ expect pass "a kind cluster's runner set with runner.cache.enabled" "${ROOT_DIR}
     "$(app example "${CACHE}" | cluster cache)"
 expect fail "a cd-* app with runner.cache.enabled" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app cd-example "${CACHE}" | cluster cd-cache)"
+# A cluster that isn't kind's runner sets must set small listener requests
+LISTENER='              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi'
 expect fail "a runner set with runner.cache.enabled on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
-    --policy-only "$(app example "${CACHE}" | cluster eks-cache "" false)"
+    --policy-only "$(app example "${LISTENER}
+${CACHE}" | cluster eks-cache "" false)"
 expect pass "a runner set without the cache on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app example "" | cluster eks-no-cache "" false)"
+    "$(app example "${LISTENER}" | cluster eks-no-cache "" false)"
+
+expect pass "a kind cluster's runner set without listener requests" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "" | cluster kind-no-listener)"
+expect fail "a runner set without listener requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app example "" | cluster eks-no-listener "" false)"
+expect fail "a runner set without a listener memory request on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "$(grep -v 'memory: 64Mi' <<<"${LISTENER}")" | cluster eks-no-listener-memory "" false)"
+for cpu in 0.1 100m 1m; do
+    expect pass "a runner set with a ${cpu} listener CPU request on a cluster that isn't kind" \
+        "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app example "${LISTENER/cpu: 25m/cpu: ${cpu}}" | cluster "eks-listener-${cpu//./-}" "" false)"
+done
+for cpu in 500m 101m 0.5 1 '"1"' 1Ki; do
+    expect fail "a runner set with a ${cpu} listener CPU request on a cluster that isn't kind" \
+        "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app example "${LISTENER/cpu: 25m/cpu: ${cpu}}" | cluster "eks-listener-${cpu//[.\"]/-}" "" false)"
+done
 
 TARGET_READER="${RESOURCES}
               targetReader:
@@ -148,7 +174,8 @@ expect pass "a kind cluster's Claude agent runner set with targetReader" "${ROOT
 expect fail "a non-Claude runner set with targetReader" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app cd-example "${TARGET_READER}" | cluster cd-target-reader)"
 expect fail "a Claude agent runner set with targetReader on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
-    --policy-only "$(app claude-example "${TARGET_READER}" | cluster eks-target-reader "" false)"
+    --policy-only "$(app claude-example "${LISTENER}
+${TARGET_READER}" | cluster eks-target-reader "" false)"
 
 # voters_app [<config YAML, indented for an app's config>]: a pc-dae-voters/voters app
 function voters_app() {

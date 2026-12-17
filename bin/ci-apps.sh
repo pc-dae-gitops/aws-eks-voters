@@ -25,6 +25,10 @@
 #    rendered, a release with targetReader has the claude-agent-target secret volume, mounted read only, and
 #    AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE and TARGET_KUBECONFIG in its runner container, and no AWS key in its
 #    environment.
+#  - On a cluster that isn't kind, kindCluster not "true", every arc-runners chart release sets listener.resources'
+#    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
+#    chart's default requests, 500m and 1Gi, reserved so much of the EKS cluster's CPU that its CD runners couldn't be
+#    scheduled. When rendered, the listener container has those requests, and requests no more than 100m CPU.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -43,7 +47,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.6
+# Version: 1.7
 
 set -euo pipefail
 
@@ -53,6 +57,7 @@ KUBERNETES_VERSION="${KUBERNETES_VERSION:-1.37.0}"
 CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 MAC_K8S_REPO="${MAC_K8S_REPO:-https://github.com/pc-dae-gitops/mac-k8s.git}"
 MAC_K8S_REF="${MAC_K8S_REF:-main}"
+LISTENER_MAX_CPU_MILLICORES=100
 
 render=true
 if [[ "${1:-}" == "--policy-only" ]]; then
@@ -209,6 +214,42 @@ function target_reader() {
     done <<<"${offenders}"
 }
 
+# millicores <CPU quantity>: the quantity in millicores, e.g. 25m is 25, 0.1 is 100 and 2 is 2000, or nothing when it
+# isn't a CPU quantity
+function millicores() {
+    if [[ "$1" =~ ^([0-9]+)m$ ]]; then
+        echo "${BASH_REMATCH[1]}"
+    elif [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        awk -v cpu="$1" 'BEGIN {printf "%d\n", cpu * 1000 + 0.5}'
+    fi
+}
+
+# listener <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the arc-runners chart releases that don't
+# set listener.resources' CPU and memory requests, or request more than LISTENER_MAX_CPU_MILLICORES. The listener idles
+# on a long poll, the chart's default requests, 500m and 1Gi each, left the EKS cluster's CD runners unschedulable
+function listener() {
+    local apps="$1" kind release cpu memory m
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" != "true" ]] || return 0
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release cpu memory; do
+        [[ -n "${release}" ]] || continue
+        if [[ -z "${cpu}" || -z "${memory}" ]]; then
+            fail "${apps}: ${release} doesn't set listener.resources.requests' cpu and memory, the chart's defaults," \
+                "500m and 1Gi, reserve far more than the idle listener uses"
+            continue
+        fi
+        m="$(millicores "${cpu}")"
+        if [[ -z "${m}" || "${m}" -gt "${LISTENER_MAX_CPU_MILLICORES}" ]]; then
+            fail "${apps}: ${release} requests ${cpu} CPU for its listener, more than ${LISTENER_MAX_CPU_MILLICORES}m," \
+                "the idle listener uses about 1m"
+        fi
+    done < <(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
+        [$app.name + ", release " + .name, (.values.listener.resources.requests.cpu // "" | tostring),
+            (.values.listener.resources.requests.memory // "" | tostring)] | @tsv' "${apps}")
+}
+
 # registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
 function registry() {
     local registry
@@ -302,6 +343,22 @@ function release() {
         got="$(yq -o json -I 0 '.spec.containers[] | select(.name == "runner") | .resources // {}' "${dir}/pod.yaml")"
         [[ "$(jq -S . <<<"${got}")" == "$(jq -S . <<<"${want}")" ]] ||
             fail "${apps}: ${app}, release ${name}: the runner container's resources ${got} aren't runner.resources ${want}"
+    fi
+
+    # The listener container has the requests the values set, and on a cluster that isn't kind requests no more than
+    # LISTENER_MAX_CPU_MILLICORES, whatever the chart's defaults
+    local listener_cpu
+    want="$(yq -o json -I 0 '.listener.resources.requests // {}' "${dir}/values.yaml")"
+    got="$(yq ea -o json -I 0 '[select(.kind == "AutoscalingRunnerSet") | .spec.listenerTemplate.spec.containers[] |
+        select(.name == "listener") | .resources.requests] | .[0] // {}' "${dir}/upstream.yaml")"
+    [[ "$(jq --argjson want "${want}" 'contains($want)' <<<"${got}")" == "true" ]] ||
+        fail "${apps}: ${app}, release ${name}: the listener container's requests ${got} aren't" \
+            "listener.resources.requests ${want}"
+    if [[ "$(yq -r '.data.kindCluster // "false"' "${cluster_config}")" != "true" ]]; then
+        listener_cpu="$(millicores "$(jq -r '.cpu // ""' <<<"${got}")")"
+        [[ -n "${listener_cpu}" && "${listener_cpu}" -le "${LISTENER_MAX_CPU_MILLICORES}" ]] ||
+            fail "${apps}: ${app}, release ${name}: the listener container requests $(jq -c '.cpu' <<<"${got}") CPU," \
+                "none or more than ${LISTENER_MAX_CPU_MILLICORES}m"
     fi
 
     # A release with the cache has its hostPath volume, the init container that gives it to the runner's user, and the
@@ -475,6 +532,7 @@ for apps in "${apps_files[@]}"; do
         registry "${cluster_config}"
         cache "${apps}" "${cluster_config}"
         target_reader "${apps}" "${cluster_config}"
+        listener "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue
