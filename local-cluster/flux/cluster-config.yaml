@@ -62,7 +62,7 @@ data:
   # Loki. Empty until the target cluster's ingress domain is set
   targetDnsSuffix: "54.247.24.213.sslip.io"
   # The pc-dae-claude-mon GitHub App's App ID and installation ID, GITHUB_CLAUDE_MON_APP_ID and
-  # GITHUB_CLAUDE_MON_APP_INSTALL_ID, for the grafana app's GitHub alert contact point. Not secret, the private key is
-  # in Vault. Empty when they aren't set
-  claudeMonAppId: ""
-  claudeMonAppInstallId: ""
+  # GITHUB_CLAUDE_MON_APP_INSTALL_ID, for the grafana app's GitHub alert contact point, see alerts/README.md. Not
+  # secret, the private key is in Vault. Empty when they aren't set
+  claudeMonAppId: "6254455"
+  claudeMonAppInstallId: "193779343"
