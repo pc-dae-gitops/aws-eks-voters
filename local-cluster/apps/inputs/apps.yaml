@@ -621,6 +621,12 @@ spec:
                     value: ${GitHubOrg}/${GitHubRepo}
               clusterReader:
                 enabled: true
+              # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
+              # target's kubeconfig, which aws-creds.sh and eks-target.sh --finish write to Vault, mounted as files, see
+              # the arc-runners chart's targetReader. Plain kubectl still reads this cluster
+              targetReader:
+                enabled: true
+                vaultSecretsPrefix: ${vaultSecretsPrefix:=}
 
       # CD runners, one runner scale set per repository, cd-<owner>-<repository>, for the repository's cd.yaml to run on.
       # Only they get the write-scoped Docker Hub token, to push images to docker.io, so the Claude agent runners and the
