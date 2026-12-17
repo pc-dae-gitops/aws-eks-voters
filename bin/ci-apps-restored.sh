@@ -13,14 +13,15 @@
 # the upstream chart's alerting."rules.yaml": a rule group with rules, none paused or sending to a contact point of its
 # own, so the policy routes them, every metrics query on the data source alerting.rules.datasource names, or
 # datasources.default, which the chart provisions with that uid, every logs query on alerting.rules.logsDatasource,
-# default loki, a provisioned Loki data source, and the logs rules' thresholds alerting.rules.logs sets, in the
-# rendered KubePodLogErrors and KubePodLogWarnings rules. apps.yaml files with no commented out list get
-# the grafana checks only, on their apps as they are, when they have the grafana app.
+# default loki, a provisioned Loki data source, the logs rules' thresholds alerting.rules.logs sets, in the
+# rendered KubePodLogErrors and KubePodLogWarnings rules, and the resource rules' thresholds alerting.rules.resources
+# sets, in the rendered KubeContainerCPUHigh, KubeContainerMemoryHigh, KubeNodeCPUHigh and KubeNodeMemoryHigh rules'
+# for, query and summary. apps.yaml files with no commented out list get the grafana checks only, on their apps as they are, when they have the grafana app.
 # Needs what bin/ci-apps.sh needs.
 # Usage: bin/ci-apps-restored.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only is passed to
 #   bin/ci-apps.sh and skips the grafana checks, it needs no network.
-# Version: 1.3
+# Version: 1.4
 
 set -euo pipefail
 
@@ -165,6 +166,35 @@ function rules() {
             fail "${apps}: ${title}'s query doesn't count over [${want_window}]"
         [[ -z "${want_count}" ]] || check "${apps}: ${title}'s threshold" "> ${want_count}" \
             "$(tail -n 1 <<<"${expr}" | sed -E 's/^.*\) (> [0-9]+)$/\1/')"
+    done
+    # The resource rules' thresholds the apps set, alerting.rules.resources.<name>, in the rendered rule: its for, its
+    # query's threshold, > percent / 100, and its summary's percentage
+    local name want_percent want_ratio
+    for name in $(yq -r '.alerting.rules.resources // {} | keys | .[]' <<<"${values}"); do
+        case "${name}" in
+            containerCPU) title=KubeContainerCPUHigh ;;
+            containerMemory) title=KubeContainerMemoryHigh ;;
+            nodeCPU) title=KubeNodeCPUHigh ;;
+            nodeMemory) title=KubeNodeMemoryHigh ;;
+            *) fail "${apps}: alerting.rules.resources.${name} isn't containerCPU, containerMemory, nodeCPU or nodeMemory"
+                continue ;;
+        esac
+        want_percent="$(NAME="${name}" yq -r '.alerting.rules.resources[strenv(NAME)].percent // ""' <<<"${values}")"
+        want_for="$(NAME="${name}" yq -r '.alerting.rules.resources[strenv(NAME)].for // ""' <<<"${values}")"
+        rule="$(TITLE="${title}" yq '.groups[].rules[] | select(.title == strenv(TITLE))' <<<"${rules_yaml}")"
+        if [[ -z "${rule}" ]]; then
+            fail "${apps}: alerting.rules.resources.${name} is set but there is no ${title} rule"
+            continue
+        fi
+        [[ -z "${want_for}" ]] || check "${apps}: ${title}'s for" "${want_for}" "$(yq -r '.for' <<<"${rule}")"
+        if [[ -n "${want_percent}" ]]; then
+            want_ratio="$(awk -v p="${want_percent}" 'BEGIN { printf "%g", p / 100 }')"
+            expr="$(yq -r '.data[] | select(.datasourceUid != "__expr__") | .model.expr' <<<"${rule}")"
+            check "${apps}: ${title}'s threshold" "> ${want_ratio}" \
+                "$(tail -n 1 <<<"${expr}" | sed -E 's/^.*(> [0-9.]+)$/\1/')"
+            [[ "$(yq -r '.annotations.summary' <<<"${rule}")" == *"${want_percent}%"* ]] ||
+                fail "${apps}: ${title}'s summary doesn't say ${want_percent}%"
+        fi
     done
 }
 

@@ -289,6 +289,21 @@ spec:
                       window: 5m
                       count: 10
                       for: 15m
+                  # The container and node CPU and memory rules' thresholds, the chart's defaults for now, set here so
+                  # they can be tuned for this cluster. Each fires when usage is above percent for for
+                  resources:
+                    containerCPU:     # KubeContainerCPUHigh, % of the container's CPU limit
+                      percent: 75
+                      for: 1m
+                    containerMemory:  # KubeContainerMemoryHigh, % of the container's memory limit
+                      percent: 70
+                      for: 1m
+                    nodeCPU:          # KubeNodeCPUHigh, % of the node's CPU that is busy
+                      percent: 75
+                      for: 1m
+                    nodeMemory:       # KubeNodeMemoryHigh, % of the node's memory in use
+                      percent: 70
+                      for: 1m
               datasources:
                 default: mimir  # uid of Grafana's default data source
                 victoriametrics:
