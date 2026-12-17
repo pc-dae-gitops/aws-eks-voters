@@ -11,14 +11,16 @@
 # cluster's repository, one contact point, github-<GitHubRepo>, sending to that repository's dispatches API, and a policy
 # routing the cluster's clusterName to it. When the grafana app turns on alerting.rules, checks the rendered alert rules,
 # the upstream chart's alerting."rules.yaml": a rule group with rules, none paused or sending to a contact point of its
-# own, so the policy routes them, and every query on the data source alerting.rules.datasource names, or
-# datasources.default, which the chart provisions with that uid. apps.yaml files with no commented out list get the grafana checks only, on
-# their apps as they are, when they have the grafana app.
+# own, so the policy routes them, every metrics query on the data source alerting.rules.datasource names, or
+# datasources.default, which the chart provisions with that uid, every logs query on alerting.rules.logsDatasource,
+# default loki, a provisioned Loki data source, and the logs rules' thresholds alerting.rules.logs sets, in the
+# rendered KubePodLogErrors and KubePodLogWarnings rules. apps.yaml files with no commented out list get
+# the grafana checks only, on their apps as they are, when they have the grafana app.
 # Needs what bin/ci-apps.sh needs.
 # Usage: bin/ci-apps-restored.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only is passed to
 #   bin/ci-apps.sh and skips the grafana checks, it needs no network.
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -119,12 +121,51 @@ function rules() {
     check "${apps}: the alert rules' data source is provisioned" "${want}" \
         "$(WANT="${want}" yq -r '.datasources["datasources.yaml"].datasources[] | select(.uid == strenv(WANT)) | .uid' <<<"${hr}")"
     [[ "$(yq '[.groups[].rules[]] | length' <<<"${rules_yaml}")" -gt 0 ]] || fail "${apps}: grafana has no alert rules"
-    check "${apps}: the alert rules' data sources" "[\"${want}\"]" \
-        "$(yq -o json -I0 '[.groups[].rules[].data[].datasourceUid | select(. != "__expr__")] | unique' <<<"${rules_yaml}")"
+    check "${apps}: the metrics alert rules' data sources" "[\"${want}\"]" \
+        "$(yq -o json -I0 '[.groups[].rules[].data[] | select(.datasourceUid != "__expr__" and
+            .model.datasource.type != "loki") | .datasourceUid] | unique' <<<"${rules_yaml}")"
+    # The logs rules query alerting.rules.logsDatasource, default loki, a provisioned Loki data source, "" leaves them out
+    local logs_uid logs_want
+    logs_uid=loki
+    if [[ "$(yq -r '.alerting.rules | has("logsDatasource")' <<<"${values}")" == "true" ]]; then
+        logs_uid="$(yq -r '.alerting.rules.logsDatasource // ""' <<<"${values}")"
+    fi
+    logs_want="[]"
+    [[ -z "${logs_uid}" ]] || logs_want="[\"${logs_uid}\"]"
+    check "${apps}: the logs alert rules' data sources" "${logs_want}" \
+        "$(yq -o json -I0 '[.groups[].rules[].data[] | select(.model.datasource.type == "loki") | .datasourceUid] |
+            unique' <<<"${rules_yaml}")"
+    [[ -z "${logs_uid}" ]] || check "${apps}: the logs alert rules' data source is a provisioned Loki one" "loki" \
+        "$(UID_="${logs_uid}" yq -r '.datasources["datasources.yaml"].datasources[] | select(.uid == strenv(UID_)) | .type' \
+            <<<"${hr}")"
     check "${apps}: paused alert rules" "[]" "$(yq -o json -I0 '[.groups[].rules[] | select(.isPaused == true) | .title]' \
         <<<"${rules_yaml}")"
     check "${apps}: alert rules with their own contact point" "[]" \
         "$(yq -o json -I0 '[.groups[].rules[] | select(.notification_settings != null) | .title]' <<<"${rules_yaml}")"
+    # The logs rules' thresholds the apps set, alerting.rules.logs.<kind>, in the rendered rule: its for, its LogQL
+    # range, [window], and its threshold, > count
+    local kind title want_window want_count want_for rule expr
+    for kind in $(yq -r '.alerting.rules.logs // {} | keys | .[]' <<<"${values}"); do
+        case "${kind}" in
+            errors) title=KubePodLogErrors ;;
+            warnings) title=KubePodLogWarnings ;;
+            *) fail "${apps}: alerting.rules.logs.${kind} isn't errors or warnings"; continue ;;
+        esac
+        want_window="$(KIND="${kind}" yq -r '.alerting.rules.logs[strenv(KIND)].window // ""' <<<"${values}")"
+        want_count="$(KIND="${kind}" yq -r '.alerting.rules.logs[strenv(KIND)].count // ""' <<<"${values}")"
+        want_for="$(KIND="${kind}" yq -r '.alerting.rules.logs[strenv(KIND)].for // ""' <<<"${values}")"
+        rule="$(TITLE="${title}" yq '.groups[].rules[] | select(.title == strenv(TITLE))' <<<"${rules_yaml}")"
+        if [[ -z "${rule}" ]]; then
+            fail "${apps}: alerting.rules.logs.${kind} is set but there is no ${title} rule"
+            continue
+        fi
+        expr="$(yq -r '.data[] | select(.datasourceUid != "__expr__") | .model.expr' <<<"${rule}")"
+        [[ -z "${want_for}" ]] || check "${apps}: ${title}'s for" "${want_for}" "$(yq -r '.for' <<<"${rule}")"
+        [[ -z "${want_window}" || "${expr}" == *"[${want_window}]"* ]] ||
+            fail "${apps}: ${title}'s query doesn't count over [${want_window}]"
+        [[ -z "${want_count}" ]] || check "${apps}: ${title}'s threshold" "> ${want_count}" \
+            "$(tail -n 1 <<<"${expr}" | sed -E 's/^.*\) (> [0-9]+)$/\1/')"
+    done
 }
 
 checked=0

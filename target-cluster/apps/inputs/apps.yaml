@@ -278,6 +278,17 @@ spec:
                 # Mimir, datasources.default, and keep the cluster label, so the policy above sends them here
                 rules:
                   enabled: true
+                  # The logs rules' thresholds, lower than the chart's defaults, 10 and 100 lines, so we see some
+                  # alerts for testing. Each fires for a container that logged more than count lines in window, for for
+                  logs:
+                    errors:       # KubePodLogErrors, error, critical and fatal lines
+                      window: 5m  # the period lines are counted over
+                      count: 1    # fires when a container logged more lines than this in window
+                      for: 5m     # for this long
+                    warnings:     # KubePodLogWarnings, warning lines
+                      window: 5m
+                      count: 10
+                      for: 15m
               datasources:
                 default: mimir  # uid of Grafana's default data source
                 victoriametrics:
