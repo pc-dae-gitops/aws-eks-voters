@@ -404,6 +404,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
 
       - name: pc-dae-voters-voters-local-runners
         namespace: arc-pc-dae-voters-voters-runners
@@ -430,6 +437,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
 
       - name: pc-dae-gitops-mac-k8s-local-runners
         namespace: arc-pc-dae-gitops-mac-k8s-runners
@@ -456,6 +470,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
 
       # Claude agent runners, one runner scale set per repository, aws-claude-<owner>-<repository>. The kind cluster's
       # are claude-<owner>-<repository>, so both clusters can run a repository's scale set, and the repository's
@@ -493,6 +514,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -549,6 +577,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -605,6 +640,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -661,6 +703,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -726,6 +775,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
@@ -760,6 +816,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
@@ -794,6 +857,13 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
+              # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
