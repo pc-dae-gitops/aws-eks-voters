@@ -10,6 +10,9 @@
 #    as its manifests' default is localhost:5001, e.g. docker.io/paulcarltondae, where its CD pushes the images.
 #  - <cluster>/flux/cluster-config.yaml's registry is empty, i.e. Docker Hub, or a registry host, e.g. registry.example.com
 #    or localhost:5001, not a Docker Hub account: the arc-runners chart puts it in front of paulcarltondae/arc-runner.
+#  - Every Claude agent runner set, an arc-runners chart release of a claude-* app, sets runner.resources' CPU and
+#    memory requests and limits, as the agent builds and tests changes in the pod and the chart's default limits are 2
+#    CPUs and 4Gi, and, when rendered, its runner container has those resources.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -27,7 +30,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -130,6 +133,19 @@ function policy() {
         fail "${apps}: ${app} doesn't set votersRegistry, the voters manifests' default is the kind cluster's local" \
             "registry, localhost:5001"
     done <<<"${offenders}"
+
+    # shellcheck disable=SC2016 # $app is a yq variable
+    offenders="$(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^claude-")) | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART)) |
+        select((.values.runner.resources.requests.cpu // "") == "" or (.values.runner.resources.requests.memory // "") == "" or
+            (.values.runner.resources.limits.cpu // "") == "" or (.values.runner.resources.limits.memory // "") == "") |
+        $app.name + ", release " + .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} doesn't set runner.resources' cpu and memory requests and limits, the chart's default" \
+            "limits, 2 CPUs and 4Gi, are too small for the Claude agent's builds"
+    done <<<"${offenders}"
 }
 
 # registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
@@ -217,6 +233,15 @@ function release() {
     yq 'select(.kind == "AutoscalingRunnerSet") | {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "runner"}, "spec": .spec.template.spec}' \
         "${dir}/upstream.yaml" > "${dir}/pod.yaml"
     kubeconform_check "${dir}/pod.yaml" || fail "${apps}: ${app}, release ${name}: the runner pod"
+
+    # The runner container has the resources the values set
+    local want got
+    want="$(yq -o json -I 0 '.runner.resources // {}' "${dir}/values.yaml")"
+    if [[ "${want}" != "{}" ]]; then
+        got="$(yq -o json -I 0 '.spec.containers[] | select(.name == "runner") | .resources // {}' "${dir}/pod.yaml")"
+        [[ "$(jq -S . <<<"${got}")" == "$(jq -S . <<<"${want}")" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container's resources ${got} aren't runner.resources ${want}"
+    fi
 }
 
 # source_repo <server> <org> <repository> <branch>: clones an app's source repository once, prints its directory

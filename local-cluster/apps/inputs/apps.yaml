@@ -388,6 +388,16 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
+                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
+                # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi
                 # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
                 # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
                 # cluster access is read-only
@@ -435,6 +445,16 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
+                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
+                # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi
                 # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
                 # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
                 # cluster access is read-only
@@ -482,6 +502,16 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
+                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
+                # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi
                 # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
                 # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
                 # cluster access is read-only
@@ -529,6 +559,16 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
+                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
+                # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi
                 # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
                 # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
                 # cluster access is read-only
