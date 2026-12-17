@@ -265,7 +265,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -296,7 +296,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -327,7 +327,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -360,7 +360,7 @@ spec:
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               maxRunners: 6
               region: local
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -402,7 +402,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -463,7 +463,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -524,7 +524,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -585,7 +585,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: local
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -658,7 +658,7 @@ spec:
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
@@ -692,7 +692,7 @@ spec:
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
@@ -729,7 +729,7 @@ spec:
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
-              runnerImage: paulcarltondae/arc-runner:0.5.0
+              runnerImage: paulcarltondae/arc-runner:0.7.0
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
