@@ -19,6 +19,12 @@
 #    rendered, a release with the cache has the cache hostPath volume, at
 #    /var/local-path-provisioner/arc-runner-cache/<namespace>/<runner scale set name>, the cache-permissions init container
 #    and GOMODCACHE in its runner container.
+#  - Only the Claude agent runner sets, claude-* apps, on kind clusters may set targetReader.enabled, which mounts the
+#    EKS target cluster's kubeconfig and its AWS account's read-only credentials: on the EKS cluster the agent reads it
+#    in-cluster and gets the role through EKS Pod Identity, and no other runner set should have AWS credentials. When
+#    rendered, a release with targetReader has the claude-agent-target secret volume, mounted read only, and
+#    AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE and TARGET_KUBECONFIG in its runner container, and no AWS key in its
+#    environment.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -37,7 +43,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.5
+# Version: 1.6
 
 set -euo pipefail
 
@@ -182,6 +188,27 @@ function cache() {
     done <<<"${offenders}"
 }
 
+# target_reader <apps.yaml> <cluster-config.yaml>: the apps that set targetReader.enabled but aren't claude-* apps, or
+# are on a cluster that isn't kind
+function target_reader() {
+    local apps="$1" kind offenders app
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    offenders="$(KIND="${kind}" yq -r '
+        .spec.defaultValues.apps // [] | .[] |
+        select(([.releases // [] | .[] | select(.values.targetReader.enabled == true)] | length) > 0) |
+        select((.name | test("^claude-") | not) or (strenv(KIND) != "true")) | .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        if [[ "${app}" != claude-* ]]; then
+            fail "${apps}: ${app} sets targetReader.enabled, only the Claude agent's claude-* apps may have the target's" \
+                "AWS credentials"
+        else
+            fail "${apps}: ${app} sets targetReader.enabled, but $2 isn't a kind cluster's, kindCluster \"true\"," \
+                "on the EKS cluster the agent reads it in-cluster"
+        fi
+    done <<<"${offenders}"
+}
+
 # registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
 function registry() {
     local registry
@@ -290,6 +317,28 @@ function release() {
         [[ -n "$(yq -r '.spec.containers[] | select(.name == "runner") | .env[] | select(.name == "GOMODCACHE") | .value' \
             "${dir}/pod.yaml")" ]] ||
             fail "${apps}: ${app}, release ${name}: the runner container has no GOMODCACHE for the cache"
+    fi
+
+    # A release with targetReader mounts the target's credentials and kubeconfig as files, read only, and points the AWS
+    # CLI and TARGET_KUBECONFIG at them, with no AWS key in the environment
+    if [[ "$(yq -r '.targetReader.enabled // false' "${dir}/values.yaml")" == "true" ]]; then
+        local mount env_name
+        [[ -n "$(yq -r '.spec.volumes[] | select(.name == "claude-agent-target") | .secret.secretName // ""' \
+            "${dir}/pod.yaml")" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner pod has no claude-agent-target secret volume"
+        mount="$(yq -r '.spec.containers[] | select(.name == "runner") | .volumeMounts[] |
+            select(.name == "claude-agent-target") | .readOnly // false' "${dir}/pod.yaml")"
+        [[ "${mount}" == "true" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container doesn't mount claude-agent-target read only"
+        for env_name in AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE TARGET_KUBECONFIG; do
+            [[ -n "$(ENV_NAME="${env_name}" yq -r '.spec.containers[] | select(.name == "runner") | .env[] |
+                select(.name == strenv(ENV_NAME)) | .value' "${dir}/pod.yaml")" ]] ||
+                fail "${apps}: ${app}, release ${name}: the runner container has no ${env_name} for targetReader"
+        done
+        [[ -z "$(yq -r '.spec.containers[] | select(.name == "runner") | .env[] |
+            select(.name == "AWS_ACCESS_KEY_ID" or .name == "AWS_SECRET_ACCESS_KEY" or .name == "AWS_SESSION_TOKEN") |
+            .name' "${dir}/pod.yaml")" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container has an AWS key in its environment"
     fi
 }
 
@@ -425,6 +474,7 @@ for apps in "${apps_files[@]}"; do
     if [[ -f "${cluster_config}" ]]; then
         registry "${cluster_config}"
         cache "${apps}" "${cluster_config}"
+        target_reader "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue

@@ -4,7 +4,8 @@
 # and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage or with an image in the
 # kind cluster's local registry, a Claude agent runner set without runner.resources' requests and limits, a voters app
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
-# runner.cache.enabled, a cluster-config registry that isn't a host, a variable with no
+# runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a cluster-config
+# registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
@@ -138,6 +139,16 @@ expect fail "a runner set with runner.cache.enabled on a cluster that isn't kind
     --policy-only "$(app example "${CACHE}" | cluster eks-cache "" false)"
 expect pass "a runner set without the cache on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app example "" | cluster eks-no-cache "" false)"
+
+TARGET_READER="${RESOURCES}
+              targetReader:
+                enabled: true"
+expect pass "a kind cluster's Claude agent runner set with targetReader" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${TARGET_READER}" | cluster target-reader)"
+expect fail "a non-Claude runner set with targetReader" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app cd-example "${TARGET_READER}" | cluster cd-target-reader)"
+expect fail "a Claude agent runner set with targetReader on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app claude-example "${TARGET_READER}" | cluster eks-target-reader "" false)"
 
 # voters_app [<config YAML, indented for an app's config>]: a pc-dae-voters/voters app
 function voters_app() {
