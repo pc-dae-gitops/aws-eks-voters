@@ -50,6 +50,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci-apps.sh
+      # The apps a cluster has commented out, e.g. target-cluster's, restored, and the grafana app's GitHub alerting
+      - run: bin/ci-apps-restored.sh
 
   workflows:
     needs: changes

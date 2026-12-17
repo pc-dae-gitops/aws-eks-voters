@@ -26,11 +26,12 @@
 #    cluster, http://<service>.<namespace>.svc..., must be in the namespace of one of the cluster's apps.
 # Needs helm, yq, jq, python3 and git, installs kubeconform with bin/ci-tools.sh. Clones mac-k8s at MAC_K8S_REF, default
 # main, unless MAC_K8S_DIR is set to a clone, and the apps' source repositories, which must be public, unless
-# SOURCE_REPOS_DIR is set to a folder with clones at <org>/<repository>/<branch>.
+# SOURCE_REPOS_DIR is set to a folder with clones at <org>/<repository>/<branch>. CI_APPS_WORK_DIR, when set, keeps the
+# rendered charts there, in <app>-<release>/.
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.3
+# Version: 1.4
 
 set -euo pipefail
 
@@ -52,8 +53,14 @@ else
     apps_files=("${ROOT_DIR}/local-cluster/apps/inputs/apps.yaml" "${ROOT_DIR}/target-cluster/apps/inputs/apps.yaml")
 fi
 
-work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+# CI_APPS_WORK_DIR keeps the rendered output, in <app>-<release>/, e.g. for bin/ci-apps-restored.sh's checks
+if [[ -n "${CI_APPS_WORK_DIR:-}" ]]; then
+    work="${CI_APPS_WORK_DIR}"
+    mkdir -p "${work}"
+else
+    work="$(mktemp -d)"
+    trap 'rm -rf "${work}"' EXIT
+fi
 
 failures=0
 function fail() {
