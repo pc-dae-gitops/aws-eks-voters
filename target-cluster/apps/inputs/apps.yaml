@@ -329,10 +329,40 @@ spec:
 #          grafana-admin: # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
 #            admin-user: admin
 #            admin-password: ${GRAFANA_ADMIN_PASSWORD}
+#          # The pc-dae-claude-mon App's private key, set GITHUB_CLAUDE_MON_APP_PRIVATE_KEY in your bash profile. The
+#          # chart's External Secrets GithubAccessToken generator mints the App's installation tokens with it, for the
+#          # GitHub alert contact point below
+#          github-alerts-app:
+#            private-key: ${GITHUB_CLAUDE_MON_APP_PRIVATE_KEY}
 #        releases:
 #          - name: grafana
 #            chart: ./grafana/grafana
 #            values:
+#              # Sends this cluster's alerts to this repository as repository_dispatch events, which its
+#              # .github/workflows/alerts.yaml turns into issues for the Claude agent, see the observability
+#              # repository's grafana/README.md and mac-k8s's alerts/README.md. The token is the pc-dae-claude-mon App's,
+#              # limited to Contents write on this repository and refreshed every 30 minutes, it needs External Secrets
+#              # Operator v0.10 or later. Only this cluster runs Grafana, add k8s-paul-carlton-pauls-macbook-air to
+#              # clusters if the kind cluster's telemetry is sent here
+#              alerting:
+#                github:
+#                  enabled: true
+#                  app:
+#                    enabled: true
+#                    # The pc-dae-claude-mon App's App ID and installation ID on pc-dae-gitops, from cluster-config,
+#                    # which setup.sh writes from GITHUB_CLAUDE_MON_APP_ID and GITHUB_CLAUDE_MON_APP_INSTALL_ID in your
+#                    # bash profile. The chart doesn't render while they aren't numbers
+#                    appId: "${claudeMonAppId}"
+#                    installationId: "${claudeMonAppInstallId}"
+#                    privateKeySecret:
+#                      name: github-alerts-app
+#                      key: private-key
+#                  repositories:
+#                    - name: ${GitHubRepo}
+#                      repository: ${GitHubOrg}/${GitHubRepo}
+#                      clusters:
+#                        - ${clusterName}
+#                  default: ${GitHubRepo}
 #              datasources:
 #                default: mimir # uid of Grafana's default data source
 #                victoriametrics:

@@ -5,9 +5,11 @@
 # kind cluster's local registry, a Claude agent runner set without runner.resources' requests and limits, a voters app
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
 # runner.cache.enabled, a cluster-config registry that isn't a host, a variable with no
-# value and a broken YAML file fail.
+# value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
+# that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
+# break a policy, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.4
+# Version: 1.5
 
 set -euo pipefail
 
@@ -217,6 +219,39 @@ if ! grep -q "loki.no-such-namespace.svc:3100 is in namespace no-such-namespace,
     failures=$((failures + 1))
 fi
 
+# bin/ci-apps-restored.sh: the commented out apps, restored, with the policy checks only, which need no network
+# commented <app line>...: an apps.yaml with "apps: []" and a commented out list
+function commented() {
+    printf '%s\n' 'apiVersion: fluxcd.controlplane.io/v1' 'kind: ResourceSetInputProvider' 'metadata:' '  name: apps' \
+        '  namespace: flux-system' 'spec:' '  type: Static' '  defaultValues:' '    apps: []' '#    apps:' "$@"
+}
+expect pass "the repository's commented out apps" "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only
+# The App IDs are empty in the cluster-config until setup.sh writes them, the restored copy gets test numbers
+# shellcheck disable=SC2016 # the variables are for Flux to substitute
+restores="$(commented '#      - name: example' '#        namespace: example' '#        releases:' \
+    '#          - name: example' '#            values:' '#              appId: "${claudeMonAppId}"' \
+    '#              installationId: "${claudeMonAppInstallId}"' '#              clusters:' \
+    '#                - ${clusterName}' | cluster restores)"
+printf '  claudeMonAppId: ""\n  claudeMonAppInstallId: ""\n' >> "${work}/restores/flux/cluster-config.yaml"
+expect pass "commented out apps that restore, with empty App IDs in the cluster-config" \
+    "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only "${restores}"
+if [[ "$(yq -r '.data.claudeMonAppId' "${work}/restores/flux/cluster-config.yaml")" != "" ]]; then
+    echo "FAIL: bin/ci-apps-restored.sh changed the cluster's own cluster-config" >&2
+    failures=$((failures + 1))
+fi
+# shellcheck disable=SC2016 # the variable is for Flux to substitute
+expect fail "commented out apps that aren't valid YAML once restored" "${ROOT_DIR}/bin/ci-apps-restored.sh" \
+    --policy-only "$(commented '#      - name: example' '#        namespace: example' '#        releases:' \
+        '#          - name: example' '#            values:' '#              clusters: [${clusterName}]' |
+        cluster flow-list)"
+expect fail "commented out apps that break a policy" "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only \
+    "$(app claude-example "${BUILDKIT}" | sed -e 's/^    apps:$/    apps: []\n#    apps:/' \
+        -e '/^      /s/^/#/' | cluster restored-buildkit)"
+if [[ "$(grep -c '^#' "${work}/restored-buildkit/apps/inputs/apps.yaml")" -lt 5 ]]; then
+    echo "FAIL: the commented out apps that break a policy aren't commented out" >&2
+    failures=$((failures + 1))
+fi
+
 printf 'key: value\n' > "${work}/good.yaml"
 printf 'key: [value\n' > "${work}/broken.yaml"
 printf 'key: value\nkey: other\n' > "${work}/duplicate.yaml"
@@ -228,4 +263,4 @@ if [[ "${failures}" -gt 0 ]]; then
     echo "${failures} test(s) failed" >&2
     exit 1
 fi
-echo "bin/ci-apps.sh and bin/ci-yaml.sh tests passed"
+echo "bin/ci-apps.sh, bin/ci-apps-restored.sh and bin/ci-yaml.sh tests passed"
