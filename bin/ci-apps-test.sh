@@ -2,12 +2,13 @@
 
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
 # and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage or with an image in the
-# kind cluster's local registry, a voters app without votersRegistry or with the local registry, a cluster-config
-# registry that isn't a host, a variable with no value and a broken YAML file fail. And bin/ci-apps-restored.sh: the
-# repository's commented out apps, and a sample that restores, pass, and samples that aren't valid YAML once restored,
-# or break a policy, fail.
+# kind cluster's local registry, a Claude agent runner set without runner.resources' requests and limits, a voters app
+# without votersRegistry or with the local registry, a cluster-config registry that isn't a host, a variable with no
+# value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
+# that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
+# break a policy, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.3
+# Version: 1.4
 
 set -euo pipefail
 
@@ -104,6 +105,23 @@ expect fail "a runner set without runnerImage" "${ROOT_DIR}/bin/ci-apps.sh" --po
 expect fail "a runner set with an image in the kind cluster's local registry" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(RUNNER_IMAGE='              runnerImage: localhost:5001/arc-runner:0.5.0' app example "" |
         cluster local-image)"
+
+RESOURCES='              runner:
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 8Gi'
+expect pass "a Claude agent runner set with runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${RESOURCES}" | cluster claude-resources)"
+expect fail "a Claude agent runner set without runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "" | cluster claude-no-resources)"
+expect fail "a Claude agent runner set without a CPU limit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "$(grep -v 'cpu: "4"' <<<"${RESOURCES}")" | cluster claude-no-cpu-limit)"
+expect pass "a non-Claude runner set without runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "" | cluster no-resources)"
 
 # voters_app [<config YAML, indented for an app's config>]: a pc-dae-voters/voters app
 function voters_app() {
