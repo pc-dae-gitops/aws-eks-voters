@@ -3,12 +3,13 @@
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
 # and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage or with an image in the
 # kind cluster's local registry, a Claude agent runner set without runner.resources' requests and limits, a voters app
-# without votersRegistry or with the local registry, a cluster-config registry that isn't a host, a variable with no
+# without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
+# runner.cache.enabled, a cluster-config registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.4
+# Version: 1.5
 
 set -euo pipefail
 
@@ -30,7 +31,8 @@ function expect() {
     fi
 }
 
-# cluster <name> [<registry>] < apps YAML: a cluster folder with the apps and a cluster-config, prints its apps.yaml path
+# cluster <name> [<registry>] [<kindCluster>] < apps YAML: a cluster folder with the apps and a cluster-config, kind's by
+# default, prints its apps.yaml path
 function cluster() {
     mkdir -p "${work}/$1/apps/inputs" "${work}/$1/flux"
     cat > "${work}/$1/flux/cluster-config.yaml" <<CONFIG
@@ -44,6 +46,7 @@ data:
   storageClass: standard
   clusterType: k8s
   registry: "${2:-}"
+  kindCluster: "${3:-true}"
 CONFIG
     cat > "${work}/$1/apps/inputs/apps.yaml"
     echo "${work}/$1/apps/inputs/apps.yaml"
@@ -122,6 +125,18 @@ expect fail "a Claude agent runner set without a CPU limit" "${ROOT_DIR}/bin/ci-
     "$(app claude-example "$(grep -v 'cpu: "4"' <<<"${RESOURCES}")" | cluster claude-no-cpu-limit)"
 expect pass "a non-Claude runner set without runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app example "" | cluster no-resources)"
+
+CACHE='              runner:
+                cache:
+                  enabled: true'
+expect pass "a kind cluster's runner set with runner.cache.enabled" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "${CACHE}" | cluster cache)"
+expect fail "a cd-* app with runner.cache.enabled" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app cd-example "${CACHE}" | cluster cd-cache)"
+expect fail "a runner set with runner.cache.enabled on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app example "${CACHE}" | cluster eks-cache "" false)"
+expect pass "a runner set without the cache on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "" | cluster eks-no-cache "" false)"
 
 # voters_app [<config YAML, indented for an app's config>]: a pc-dae-voters/voters app
 function voters_app() {

@@ -13,6 +13,12 @@
 #  - Every Claude agent runner set, an arc-runners chart release of a claude-* app, sets runner.resources' CPU and
 #    memory requests and limits, as the agent builds and tests changes in the pod and the chart's default limits are 2
 #    CPUs and 4Gi, and, when rendered, its runner container has those resources.
+#  - Only kind clusters, kindCluster "true" in <cluster>/flux/cluster-config.yaml, may set runner.cache.enabled, the
+#    arc-runners chart's persistent cache is a hostPath volume in kind's /var/local-path-provisioner, and not the CD
+#    runner scale sets, the cd-* apps, as a scale set's jobs share its cache and those publish with credentials. When
+#    rendered, a release with the cache has the cache hostPath volume, at
+#    /var/local-path-provisioner/arc-runner-cache/<namespace>/<runner scale set name>, the cache-permissions init container
+#    and GOMODCACHE in its runner container.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -31,7 +37,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.4
+# Version: 1.5
 
 set -euo pipefail
 
@@ -155,6 +161,27 @@ function policy() {
     done <<<"${offenders}"
 }
 
+# cache <apps.yaml> <cluster-config.yaml>: the apps that set runner.cache.enabled, a hostPath volume for kind, on a
+# cluster that isn't kind, or that are cd-* apps, which publish with credentials
+function cache() {
+    local apps="$1" kind offenders app
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    offenders="$(KIND="${kind}" yq -r '
+        .spec.defaultValues.apps // [] | .[] |
+        select(([.releases // [] | .[] | select(.values.runner.cache.enabled == true)] | length) > 0) |
+        select((.name | test("^cd-")) or (strenv(KIND) != "true")) | .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        if [[ "${app}" == cd-* ]]; then
+            fail "${apps}: ${app} sets runner.cache.enabled, a cd-* app's jobs publish with credentials and would share" \
+                "the cache"
+        else
+            fail "${apps}: ${app} sets runner.cache.enabled, but $2 isn't a kind cluster's, kindCluster \"true\"," \
+                "the cache is a hostPath volume for kind"
+        fi
+    done <<<"${offenders}"
+}
+
 # registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
 function registry() {
     local registry
@@ -248,6 +275,21 @@ function release() {
         got="$(yq -o json -I 0 '.spec.containers[] | select(.name == "runner") | .resources // {}' "${dir}/pod.yaml")"
         [[ "$(jq -S . <<<"${got}")" == "$(jq -S . <<<"${want}")" ]] ||
             fail "${apps}: ${app}, release ${name}: the runner container's resources ${got} aren't runner.resources ${want}"
+    fi
+
+    # A release with the cache has its hostPath volume, the init container that gives it to the runner's user, and the
+    # tools' environment variables
+    if [[ "$(yq -r '.runner.cache.enabled // false' "${dir}/values.yaml")" == "true" ]]; then
+        local scale_set path
+        scale_set="$(yq -r '.runnerScaleSetName' "${dir}/values.yaml")"
+        path="/var/local-path-provisioner/arc-runner-cache/${namespace}/${scale_set}"
+        [[ "$(yq -r '.spec.volumes[] | select(.name == "cache") | .hostPath.path // ""' "${dir}/pod.yaml")" == "${path}" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner pod has no cache hostPath volume at ${path}"
+        [[ -n "$(yq -r '.spec.initContainers[] | select(.name == "cache-permissions") | .name' "${dir}/pod.yaml")" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner pod has no cache-permissions init container"
+        [[ -n "$(yq -r '.spec.containers[] | select(.name == "runner") | .env[] | select(.name == "GOMODCACHE") | .value' \
+            "${dir}/pod.yaml")" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container has no GOMODCACHE for the cache"
     fi
 }
 
@@ -382,6 +424,7 @@ for apps in "${apps_files[@]}"; do
     cluster_config="$(dirname "$(dirname "$(dirname "${apps}")")")/flux/cluster-config.yaml"
     if [[ -f "${cluster_config}" ]]; then
         registry "${cluster_config}"
+        cache "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue
