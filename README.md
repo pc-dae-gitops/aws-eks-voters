@@ -184,6 +184,22 @@ The kind cluster runs the [observability](https://github.com/pc-dae/observabilit
 
 Set `GRAFANA_ADMIN_PASSWORD` in your bash profile, see [Secrets](#secrets), add the host names to `/etc/hosts`, see [DNS](#dns), then run `deploy-apps.sh`, which writes the Grafana admin password to Vault. Log in to Grafana as `admin`. The charts are in a public repository, so no GitHub token is needed for them. To turn on New Relic or Splunk, set the otel app's `otelNewRelic` or `otelSplunk` config to `"true"` and add its `newrelic-key` or `splunk-hec-token` secret, see the mac-k8s README.
 
+### Alerts
+
+Alerts become issues on this repository for the Claude agent, see mac-k8s's [`alerts/README.md`](https://github.com/pc-dae-gitops/mac-k8s/blob/main/alerts/README.md). Grafana, and Flux, send each alert to this repository as a `repository_dispatch` event, and `.github/workflows/alerts.yaml`, a copy of mac-k8s's `alerts/config-repo-workflow.yaml`, calls mac-k8s's `alert-issues` workflow, which opens an issue labelled `alert` and `claude`, comments while the alert fires and closes it when it resolves. It runs on this repository's runner scale set, on the kind cluster.
+
+Only the EKS cluster runs Grafana. Its `grafana` app in `target-cluster/apps/inputs/apps.yaml`, commented out with the cluster's other apps, turns on the grafana chart's GitHub contact point, `alerting.github`, see the observability repository's `grafana/README.md`. It sends the alerts whose `cluster` label is the cluster's `clusterName`, `voters`, and those without one, to this repository. It authenticates as the `pc-dae-claude-mon` GitHub App, which has only Contents read and write and is installed on `pc-dae-gitops`: External Secrets Operator mints an installation token from the App's private key every 30 minutes, limited to Contents write on this repository. Before restoring the app:
+
+- Set the App's credentials in your bash profile, `deploy-apps.sh` writes the private key to Vault, as the app's `github-alerts-app` secret:
+
+  ```bash
+  export GITHUB_CLAUDE_MON_APP_ID=...
+  export GITHUB_CLAUDE_MON_APP_PRIVATE_KEY="$(cat .../pc-dae-claude-mon.<date>.private-key.pem)"
+  export GITHUB_CLAUDE_MON_APP_INSTALL_ID=...
+  ```
+
+- Put the App ID and installation ID in the app's `config`, `claudeMonAppId` and `claudeMonAppInstallId`. Flux substitutes only `cluster-config` and the app's `config` in its release values, not your environment. They aren't secret, and the chart doesn't render until they're numbers.
+
 ## Destroy
 
 For Docker Kubernetes, reset the Kubernetes cluster using the Docker Dashboard.
@@ -198,6 +214,7 @@ The CI workflow, `.github/workflows/ci.yaml`, runs on pull requests and pushes t
 | --- | --- | --- |
 | YAML parses with `yq` and passes `yamllint`, with the rules in `.yamllint.yaml` | YAML under `local-cluster`, `target-cluster` or `resources` changes | `bin/ci-yaml.sh` |
 | Only the `cd-*` apps have the `dockerhub-credentials` secret or set `runner.buildkit.enabled`. No app's config or release values use the kind cluster's local registry, `localhost:5001`, and the voters apps set `votersRegistry`. Each arc-runners release's values, with their `${...}` variables substituted from the cluster's `flux/cluster-config.yaml`, are rendered with `helm template` against mac-k8s's `local-cluster/apps/arc-runners/chart` at `main`, with the upstream gha-runner-scale-set chart, and validated with `kubeconform`. Each release of a chart in an app's source repository, e.g. the observability apps', is rendered the same way against that repository at the app's `sourceBranch`, with the upstream charts its HelmReleases install, and validated with `kubeconform`, and its in-cluster service URLs must be in one of the cluster's apps' namespaces | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-apps.sh` |
+| The apps a cluster has commented out, e.g. `target-cluster`'s, restored as their comment says, pass the same checks. The App IDs left empty for you to fill in get test numbers. The grafana app's GitHub alerting renders a `GithubAccessToken` generator with the App's IDs and Contents write on this repository only, and one contact point, `github-<GitHubRepo>`, sending to this repository's dispatches API, with the cluster's `clusterName` routed to it | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-apps-restored.sh` |
 | `actionlint` | `.github/workflows` changes | |
 | `markdownlint-cli2`, with the rules in `.markdownlint-cli2.yaml` | A Markdown file changes | |
 | `shellcheck` and the scripts' tests | `bin/ci-*.sh` changes | `bin/ci-changes-test.sh`, `bin/ci-apps-test.sh` |

@@ -3,9 +3,11 @@
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
 # and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage or with an image in the
 # kind cluster's local registry, a voters app without votersRegistry or with the local registry, a cluster-config
-# registry that isn't a host, a variable with no value and a broken YAML file fail.
+# registry that isn't a host, a variable with no value and a broken YAML file fail. And bin/ci-apps-restored.sh: the
+# repository's commented out apps, and a sample that restores, pass, and samples that aren't valid YAML once restored,
+# or break a policy, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -184,6 +186,31 @@ if ! grep -q "loki.no-such-namespace.svc:3100 is in namespace no-such-namespace,
     failures=$((failures + 1))
 fi
 
+# bin/ci-apps-restored.sh: the commented out apps, restored, with the policy checks only, which need no network
+# commented <app line>...: an apps.yaml with "apps: []" and a commented out list
+function commented() {
+    printf '%s\n' 'apiVersion: fluxcd.controlplane.io/v1' 'kind: ResourceSetInputProvider' 'metadata:' '  name: apps' \
+        '  namespace: flux-system' 'spec:' '  type: Static' '  defaultValues:' '    apps: []' '#    apps:' "$@"
+}
+expect pass "the repository's commented out apps" "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only
+# shellcheck disable=SC2016 # the variable is for Flux to substitute
+expect pass "commented out apps that restore" "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only "$(commented \
+    '#      - name: example' '#        namespace: example' '#        config:' '#          claudeMonAppId: ""' \
+    '#        releases:' '#          - name: example' '#            values:' '#              clusters:' \
+    '#                - ${clusterName}' | cluster restores)"
+# shellcheck disable=SC2016 # the variable is for Flux to substitute
+expect fail "commented out apps that aren't valid YAML once restored" "${ROOT_DIR}/bin/ci-apps-restored.sh" \
+    --policy-only "$(commented '#      - name: example' '#        namespace: example' '#        releases:' \
+        '#          - name: example' '#            values:' '#              clusters: [${clusterName}]' |
+        cluster flow-list)"
+expect fail "commented out apps that break a policy" "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only \
+    "$(app claude-example "${BUILDKIT}" | sed -e 's/^    apps:$/    apps: []\n#    apps:/' \
+        -e '/^      /s/^/#/' | cluster restored-buildkit)"
+if [[ "$(grep -c '^#' "${work}/restored-buildkit/apps/inputs/apps.yaml")" -lt 5 ]]; then
+    echo "FAIL: the commented out apps that break a policy aren't commented out" >&2
+    failures=$((failures + 1))
+fi
+
 printf 'key: value\n' > "${work}/good.yaml"
 printf 'key: [value\n' > "${work}/broken.yaml"
 printf 'key: value\nkey: other\n' > "${work}/duplicate.yaml"
@@ -195,4 +222,4 @@ if [[ "${failures}" -gt 0 ]]; then
     echo "${failures} test(s) failed" >&2
     exit 1
 fi
-echo "bin/ci-apps.sh and bin/ci-yaml.sh tests passed"
+echo "bin/ci-apps.sh, bin/ci-apps-restored.sh and bin/ci-yaml.sh tests passed"
