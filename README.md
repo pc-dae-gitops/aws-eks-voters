@@ -48,6 +48,13 @@ export GITHUB_TOKEN_GITOPS_READ=...
 The `GITHUB_TOKEN_GITOPS_WRITE` token should have write access to your configuration repository, i.e. the repository you create from this template.
 The `GITHUB_TOKEN_GITOPS_READ` needs read access for the `mac-k8s` repository and your configuration repository.
 
+Flux posts each Kustomization's result as a commit status, with `GITHUB_TOKEN_GITOPS_WRITE` by default. A fine-grained token only covers one owner's repositories, so statuses on an app's source repository with another owner, e.g. `pc-dae-voters/voters`, get a 403 and notification-controller logs an error for each, which fires the `KubePodLogErrors` alert. To avoid that, create a GitHub App with only the Repository permission **Commit statuses: read and write** and no webhook, install it on each owner the cluster applies from, e.g. `pc-dae-gitops` and `pc-dae-voters`, and set its ID and private key too. mac-k8s's `bin/secrets.sh` then gives Flux's commit status Providers the App instead of the token, see the Flux commit statuses section of the mac-k8s README. Set them, or change them, before running `setup.sh`, or run `bin/secrets.sh` again afterwards.
+
+```bash
+export GITHUB_STATUS_APP_ID=...
+export GITHUB_STATUS_APP_PRIVATE_KEY="$(cat .../<app name>.<date>.private-key.pem)"
+```
+
 Kind clusters use a local pull-through cache for Docker Hub. Docker Hub credentials are optional but give a higher pull rate limit. The `.envrc` sets `DOCKERHUB_USER` from `DOCKERREGISTRY` and `DOCKERHUB_TOKEN` from a `DOCKERHUB_CREDS` variable, so set a Docker Hub [personal access token](https://docs.docker.com/security/for-developers/access-tokens/) with read-only access in your bash profile.
 
 ```bash
