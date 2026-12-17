@@ -11,9 +11,11 @@ data:
   storageClass: "ebs-csi-default-sc"
   ingressClassName: "nginx"
   clusterName: "voters"
-  dnsSuffix: "54.247.24.213.sslip.io"
-  clusterIP: "172.20.97.180"
+  dnsSuffix: "52.209.211.230.sslip.io"
+  clusterIP: ""
   scmType: "github"
+  # The organisation's own registry host, CORP_REGISTRY, empty for Docker Hub. Not paulcarltondae, a common shell variable,
+  # e.g. a Docker Hub namespace, that the charts would put in front of their own paulcarltondae/... image paths
   registry: ""
   GitHubServer: "github.com"
   GitHubOrg: "pc-dae-gitops"
@@ -23,7 +25,7 @@ data:
   globalGitHubRepo: "mac-k8s"
   globalGitHubBranch: "main"
   userEmail: "paul.carlton@dae.mn"
-  vault_url: "https://vault.54.247.24.213.sslip.io"
+  vault_url: "https://vault.52.209.211.230.sslip.io"
   vaultCaConfigMap: "local-ca"
   vaultCaKey: "CA.cer"
   # Vault used by the External Secrets SecretStores, the in-cluster vault unless EXTERNAL_VAULT is set, see
@@ -45,22 +47,22 @@ data:
   targetPath: "./target-cluster"
   # Comma separated CIDR blocks that can reach the ingress load balancer on cloud clusters, e.g. eks, by default this
   # machine's public IP address when setup.sh was last run
-  ingressSourceRanges: "95.148.181.254/32"
+  ingressSourceRanges: "81.147.2.185/32"
   # EKS clusters, the CIDR blocks of the VPC and VPCs peered with it, also allowed when ingressSourceRanges is set. In
   # them the ingress domain resolves to the load balancer's private IP addresses, see eks_ingress_private_dns in
   # bin/lib.sh. Not allowed to SSH to VMs, ssh_cidrs is ingressSourceRanges
-  ingressVpcSourceRanges: "10.0.0.0/16,10.1.0.0/16"
+  ingressVpcSourceRanges: "10.0.0.0/16"
   # EKS clusters, the ingress load balancer's Elastic IP addresses and the AWS Load Balancer Controller's settings, see
   # eks_ingress_env in bin/lib.sh
-  ingressEipAllocations: "eipalloc-0597f749a8aabf6a8,eipalloc-0d7c726ecc8aace84,eipalloc-0465fd40a16c07b79"
+  ingressEipAllocations: "eipalloc-0885f7f0c6b30e0bb,eipalloc-0affafe2ff5ed840b,eipalloc-0c3dafc16c86b203a"
   awsRegion: "eu-west-1"
-  awsVpcId: "vpc-035d057c8d300f33a"
+  awsVpcId: "vpc-0e5ad660b300272a4"
   # Ingress domain of the target cluster created by setup.sh --target, e.g. eks, see target_dns_suffix in bin/lib.sh.
   # Used by the cluster's apps, e.g. otel sends the kind cluster's telemetry to the EKS cluster's VictoriaMetrics and
   # Loki. Empty until the target cluster's ingress domain is set
   targetDnsSuffix: ""
   # The pc-dae-claude-mon GitHub App's App ID and installation ID, GITHUB_CLAUDE_MON_APP_ID and
-  # GITHUB_CLAUDE_MON_APP_INSTALL_ID, for the grafana app's GitHub alert contact point. Not secret, the private key is
-  # in Vault. Empty when they aren't set
-  claudeMonAppId: ""
-  claudeMonAppInstallId: ""
+  # GITHUB_CLAUDE_MON_APP_INSTALL_ID, for the grafana app's GitHub alert contact point, see alerts/README.md. Not
+  # secret, the private key is in Vault. Empty when they aren't set
+  claudeMonAppId: "6254455"
+  claudeMonAppInstallId: "193779343"
