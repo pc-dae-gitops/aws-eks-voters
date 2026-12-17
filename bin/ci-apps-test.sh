@@ -7,9 +7,10 @@
 # runner.cache.enabled, a cluster-config registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
-# break a policy, fail.
+# break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
+# clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.5
+# Version: 1.6
 
 set -euo pipefail
 
@@ -252,6 +253,16 @@ if [[ "$(grep -c '^#' "${work}/restored-buildkit/apps/inputs/apps.yaml")" -lt 5 
     failures=$((failures + 1))
 fi
 
+# bin/ci-runner-scale-sets.sh: the repository's scale set names are unique, the same name in two clusters, or a
+# runner set without a name, fail
+expect pass "the repository's runner scale set names" "${ROOT_DIR}/bin/ci-runner-scale-sets.sh"
+sed 's/runnerScaleSetName: aws-claude-pc-dae-voters-voters$/runnerScaleSetName: claude-pc-dae-voters-voters/' \
+    "${ROOT_DIR}/target-cluster/apps/inputs/apps.yaml" > "${work}/duplicate-scale-set.yaml"
+expect fail "a runner scale set name in two clusters" "${ROOT_DIR}/bin/ci-runner-scale-sets.sh" \
+    "${ROOT_DIR}/local-cluster/apps/inputs/apps.yaml" "${work}/duplicate-scale-set.yaml"
+expect fail "a runner set without runnerScaleSetName" "${ROOT_DIR}/bin/ci-runner-scale-sets.sh" \
+    "$(app claude-example "" | sed '/runnerScaleSetName:/d' | cluster no-scale-set-name)"
+
 printf 'key: value\n' > "${work}/good.yaml"
 printf 'key: [value\n' > "${work}/broken.yaml"
 printf 'key: value\nkey: other\n' > "${work}/duplicate.yaml"
@@ -263,4 +274,4 @@ if [[ "${failures}" -gt 0 ]]; then
     echo "${failures} test(s) failed" >&2
     exit 1
 fi
-echo "bin/ci-apps.sh, bin/ci-apps-restored.sh and bin/ci-yaml.sh tests passed"
+echo "bin/ci-apps.sh, bin/ci-apps-restored.sh, bin/ci-runner-scale-sets.sh and bin/ci-yaml.sh tests passed"
