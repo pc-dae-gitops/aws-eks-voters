@@ -9,13 +9,16 @@
 # Then, when the grafana app turns on alerting.github, checks the rendered External Secrets
 # GithubAccessToken generator and ExternalSecret: the cluster-config's App IDs, a token limited to Contents write on this
 # cluster's repository, one contact point, github-<GitHubRepo>, sending to that repository's dispatches API, and a policy
-# routing the cluster's clusterName to it. apps.yaml files with no commented out list get the grafana checks only, on
+# routing the cluster's clusterName to it. When the grafana app turns on alerting.rules, checks the rendered alert rules,
+# the upstream chart's alerting."rules.yaml": a rule group with rules, none paused or sending to a contact point of its
+# own, so the policy routes them, and every query on the data source alerting.rules.datasource names, or
+# datasources.default, which the chart provisions with that uid. apps.yaml files with no commented out list get the grafana checks only, on
 # their apps as they are, when they have the grafana app.
 # Needs what bin/ci-apps.sh needs.
 # Usage: bin/ci-apps-restored.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only is passed to
 #   bin/ci-apps.sh and skips the grafana checks, it needs no network.
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
@@ -92,6 +95,38 @@ function grafana() {
     check "${apps}: the policy's default" "github-${repo}" "$(yq -r '.policies[0].receiver' <<<"${policies}")"
 }
 
+# rules <apps.yaml> <bin/ci-apps.sh's work folder>: the grafana app's Kubernetes alert rules
+function rules() {
+    local apps="$1" out="$2/grafana-grafana/chart.yaml" values want hr rules_yaml
+    values="$(yq '.spec.defaultValues.apps[] | select(.name == "grafana") | .releases[] | select(.name == "grafana") |
+        .values' "${apps}")"
+    if [[ "$(yq -r '.alerting.rules.enabled // false' <<<"${values}")" != "true" ]]; then
+        return
+    fi
+    echo "--- ${apps}: grafana, alert rules"
+    if [[ ! -f "${out}" ]]; then
+        fail "${apps}: grafana wasn't rendered"
+        return
+    fi
+    want="$(yq -r '.alerting.rules.datasource // "" | select(. != "")' <<<"${values}")"
+    [[ -n "${want}" ]] || want="$(yq -r '.datasources.default // ""' <<<"${values}")"
+    hr="$(yq ea 'select(.kind == "HelmRelease" and .spec.values.alerting["rules.yaml"] != null) | .spec.values' "${out}")"
+    rules_yaml="$(yq '.alerting["rules.yaml"]' <<<"${hr}")"
+    if [[ -z "${rules_yaml}" || "${rules_yaml}" == "null" ]]; then
+        fail "${apps}: grafana's HelmRelease has no alerting.\"rules.yaml\""
+        return
+    fi
+    check "${apps}: the alert rules' data source is provisioned" "${want}" \
+        "$(WANT="${want}" yq -r '.datasources["datasources.yaml"].datasources[] | select(.uid == strenv(WANT)) | .uid' <<<"${hr}")"
+    [[ "$(yq '[.groups[].rules[]] | length' <<<"${rules_yaml}")" -gt 0 ]] || fail "${apps}: grafana has no alert rules"
+    check "${apps}: the alert rules' data sources" "[\"${want}\"]" \
+        "$(yq -o json -I0 '[.groups[].rules[].data[].datasourceUid | select(. != "__expr__")] | unique' <<<"${rules_yaml}")"
+    check "${apps}: paused alert rules" "[]" "$(yq -o json -I0 '[.groups[].rules[] | select(.isPaused == true) | .title]' \
+        <<<"${rules_yaml}")"
+    check "${apps}: alert rules with their own contact point" "[]" \
+        "$(yq -o json -I0 '[.groups[].rules[] | select(.notification_settings != null) | .title]' <<<"${rules_yaml}")"
+}
+
 checked=0
 for apps in "${apps_files[@]}"; do
     cluster_dir="$(dirname "$(dirname "$(dirname "${apps}")")")"
@@ -109,6 +144,7 @@ for apps in "${apps_files[@]}"; do
                 fail "${apps}: bin/ci-apps.sh on the apps"
             fi
             grafana "${restored}" "${work}/${name}/flux/cluster-config.yaml" "${work}/${name}-render"
+            rules "${restored}" "${work}/${name}-render"
         fi
         continue
     fi
@@ -127,6 +163,7 @@ for apps in "${apps_files[@]}"; do
     fi
     if [[ ${#policy_only[@]} -eq 0 ]]; then
         grafana "${restored}" "${work}/${name}/flux/cluster-config.yaml" "${work}/${name}-render"
+        rules "${restored}" "${work}/${name}-render"
     fi
 done
 

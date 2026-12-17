@@ -273,6 +273,11 @@ spec:
                       clusters:
                         - ${clusterName}
                   default: ${GitHubRepo}
+                # Grafana-managed Kubernetes alert rules, crash loops, unready pods and nodes, failed Jobs, full volumes
+                # and missing metrics, see the observability repository's grafana/README.md's Alert rules. They query
+                # Mimir, datasources.default, and keep the cluster label, so the policy above sends them here
+                rules:
+                  enabled: true
               datasources:
                 default: mimir  # uid of Grafana's default data source
                 victoriametrics:
