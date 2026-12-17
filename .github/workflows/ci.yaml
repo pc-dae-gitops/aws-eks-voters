@@ -55,6 +55,8 @@ jobs:
       # Every runner scale set name is registered by one cluster only, e.g. the kind cluster's claude-* and the EKS
       # cluster's aws-claude-*, which CLAUDE_AGENT_RUNNER chooses between
       - run: bin/ci-runner-scale-sets.sh
+      # Every runner scale set uses the same arc-runner tag, the latest, and it is published on Docker Hub
+      - run: bin/ci-runner-image.sh
 
   workflows:
     needs: changes
@@ -89,3 +91,5 @@ jobs:
         run: bin/ci-changes-test.sh
       - name: Test bin/ci-apps.sh and bin/ci-yaml.sh
         run: bin/ci-apps-test.sh
+      - name: Test bin/ci-runner-image.sh
+        run: bin/ci-runner-image-test.sh

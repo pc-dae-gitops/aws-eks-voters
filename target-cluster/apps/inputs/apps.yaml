@@ -369,7 +369,7 @@ spec:
               minRunners: 2
               maxRunners: 6
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -395,7 +395,7 @@ spec:
               minRunners: 2
               maxRunners: 6
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -421,7 +421,7 @@ spec:
               minRunners: 2
               maxRunners: 6
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.1.0  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
 
@@ -458,7 +458,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -514,7 +514,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -570,7 +570,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -626,7 +626,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -691,7 +691,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -725,7 +725,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
@@ -759,7 +759,7 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.6.1  # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runner:
