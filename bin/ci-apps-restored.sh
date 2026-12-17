@@ -7,14 +7,15 @@
 # pc-dae-claude-mon App IDs, claudeMonAppId and claudeMonAppInstallId, which setup.sh writes from the owner's
 # environment, get test numbers in the copy when they're empty, as the grafana chart refuses to render without them.
 # Then, when the grafana app turns on alerting.github, checks the rendered External Secrets
-# GithubAccessToken generator and ExternalSecret: the App's IDs, a token limited to Contents write on this cluster's
-# repository, one contact point, github-<GitHubRepo>, sending to that repository's dispatches API, and a policy routing
-# the cluster's clusterName to it. apps.yaml files with no commented out list are skipped.
+# GithubAccessToken generator and ExternalSecret: the cluster-config's App IDs, a token limited to Contents write on this
+# cluster's repository, one contact point, github-<GitHubRepo>, sending to that repository's dispatches API, and a policy
+# routing the cluster's clusterName to it. apps.yaml files with no commented out list get the grafana checks only, on
+# their apps as they are, when they have the grafana app.
 # Needs what bin/ci-apps.sh needs.
 # Usage: bin/ci-apps-restored.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only is passed to
 #   bin/ci-apps.sh and skips the grafana checks, it needs no network.
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -51,7 +52,7 @@ function check() {
 # grafana <apps.yaml> <cluster-config.yaml> <bin/ci-apps.sh's work folder>: the grafana app's GitHub alerting
 function grafana() {
     local apps="$1" cluster_config="$2" out="$3/grafana-grafana/chart.yaml"
-    local org repo cluster generator secret contactpoints policies
+    local org repo cluster app_id install_id generator secret contactpoints policies
     if [[ "$(yq -r '.spec.defaultValues.apps[] | select(.name == "grafana") | .releases[] |
         select(.name == "grafana") | .values.alerting.github.enabled // false' "${apps}")" != "true" ]]; then
         return
@@ -64,10 +65,12 @@ function grafana() {
     org="$(yq -r '.data.GitHubOrg' "${cluster_config}")"
     repo="$(yq -r '.data.GitHubRepo' "${cluster_config}")"
     cluster="$(yq -r '.data.clusterName' "${cluster_config}")"
+    app_id="$(yq -r '.data.claudeMonAppId' "${cluster_config}")"
+    install_id="$(yq -r '.data.claudeMonAppInstallId' "${cluster_config}")"
 
     generator="$(yq ea 'select(.kind == "GithubAccessToken")' "${out}")"
-    check "${apps}: the generator's appID" "${TEST_APP_ID}" "$(yq -r '.spec.appID' <<<"${generator}")"
-    check "${apps}: the generator's installID" "${TEST_INSTALL_ID}" "$(yq -r '.spec.installID' <<<"${generator}")"
+    check "${apps}: the generator's appID" "${app_id}" "$(yq -r '.spec.appID' <<<"${generator}")"
+    check "${apps}: the generator's installID" "${install_id}" "$(yq -r '.spec.installID' <<<"${generator}")"
     check "${apps}: the generator's permissions" '{"contents":"write"}' "$(yq -o json -I0 '.spec.permissions' <<<"${generator}")"
     check "${apps}: the generator's repositories" "[\"${repo}\"]" "$(yq -o json -I0 '.spec.repositories' <<<"${generator}")"
     check "${apps}: the generator's private key" "github-alerts-app/private-key" \
@@ -91,15 +94,25 @@ function grafana() {
 
 checked=0
 for apps in "${apps_files[@]}"; do
-    if ! grep -q '^    apps: \[\]$' "${apps}" || ! grep -q '^#    apps:$' "${apps}"; then
-        continue
-    fi
     cluster_dir="$(dirname "$(dirname "$(dirname "${apps}")")")"
     name="$(basename "${cluster_dir}")"
-    echo "=== ${apps}: the commented out apps, restored"
     mkdir -p "${work}/${name}/apps/inputs" "${work}/${name}/flux" "${work}/${name}-render"
     cp "${cluster_dir}/flux/cluster-config.yaml" "${work}/${name}/flux/"
     restored="${work}/${name}/apps/inputs/apps.yaml"
+    if ! grep -q '^    apps: \[\]$' "${apps}" || ! grep -q '^#    apps:$' "${apps}"; then
+        # Not commented out, bin/ci-apps.sh checks the apps themselves, only the grafana app's GitHub alerting is left
+        if [[ ${#policy_only[@]} -eq 0 ]] && [[ "$(yq -r '[.spec.defaultValues.apps[] | select(.name == "grafana")] |
+            length' "${apps}")" != "0" ]]; then
+            echo "=== ${apps}: the grafana app's GitHub alerting"
+            cp "${apps}" "${restored}"
+            if ! CI_APPS_WORK_DIR="${work}/${name}-render" "${ROOT_DIR}/bin/ci-apps.sh" "${restored}" > /dev/null; then
+                fail "${apps}: bin/ci-apps.sh on the apps"
+            fi
+            grafana "${restored}" "${work}/${name}/flux/cluster-config.yaml" "${work}/${name}-render"
+        fi
+        continue
+    fi
+    echo "=== ${apps}: the commented out apps, restored"
     awk '/^    apps: \[\]$/ {next} /^#    apps:$/ {on = 1} on && /^#/ {sub(/^#/, "")} {print}' "${apps}" > "${restored}"
     if ! yq '.spec.defaultValues.apps | length' "${restored}" >/dev/null; then
         fail "${apps}: the commented out apps aren't valid YAML once restored"
