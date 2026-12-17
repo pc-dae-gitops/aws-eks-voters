@@ -16,12 +16,17 @@
 # default loki, a provisioned Loki data source, the logs rules' thresholds alerting.rules.logs sets, in the
 # rendered KubePodLogErrors and KubePodLogWarnings rules, and the resource rules' thresholds alerting.rules.resources
 # sets, in the rendered KubeContainerCPUHigh, KubeContainerMemoryHigh, KubeNodeCPUHigh and KubeNodeMemoryHigh rules'
-# for, query and summary. apps.yaml files with no commented out list get the grafana checks only, on their apps as they are, when they have the grafana app.
+# for, query and summary. When the otel app's otel-cluster release sends to targets.victoriametrics, VictoriaMetrics or
+# Mimir, and the cluster has the voters app, checks otel-cluster scrapes the voters app's namespace, podAnnotationScrape,
+# and the rendered collector config: a kubernetes-pods job in the prometheus/victoriametrics receiver, on the namespaces
+# and at the interval podAnnotationScrape sets, and that receiver in the metrics/victoriametrics pipeline. apps.yaml
+# files with no commented out list get the grafana and otel checks only, on their apps as they are, when they have the
+# grafana or otel app.
 # Needs what bin/ci-apps.sh needs.
 # Usage: bin/ci-apps-restored.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only is passed to
 #   bin/ci-apps.sh and skips the grafana checks, it needs no network.
-# Version: 1.4
+# Version: 1.5
 
 set -euo pipefail
 
@@ -198,6 +203,50 @@ function rules() {
     done
 }
 
+# scrape <apps.yaml> <bin/ci-apps.sh's work folder>: otel-cluster scrapes the voters app's annotated pods
+function scrape() {
+    local apps="$1" dir="$2/otel-otel-cluster" values voters_ns config job
+    [[ -f "${dir}/values.yaml" ]] || return 0
+    values="${dir}/values.yaml"
+    [[ "$(yq -r '.targets.victoriametrics.enabled // false' "${values}")" == "true" ]] || return 0
+    echo "--- ${apps}: otel-cluster, the apps' pods scrape"
+    voters_ns="$(yq -r '.spec.defaultValues.apps[] | select(.name == "voters") | .namespace' "${apps}")"
+    if [[ -n "${voters_ns}" ]]; then
+        [[ "$(yq -r '.podAnnotationScrape.enabled // false' "${values}")" == "true" ]] ||
+            fail "${apps}: otel-cluster's podAnnotationScrape isn't enabled, the voters app's metrics aren't scraped"
+        NS="${voters_ns}" yq -e '.podAnnotationScrape.namespaces // [] | contains([strenv(NS)])' "${values}" \
+            >/dev/null 2>&1 ||
+            fail "${apps}: otel-cluster's podAnnotationScrape.namespaces doesn't have the voters app's ${voters_ns}"
+    fi
+    [[ "$(yq -r '.podAnnotationScrape.enabled // false' "${values}")" == "true" ]] || return 0
+    if [[ ! -f "${dir}/chart.yaml" ]]; then
+        fail "${apps}: otel-cluster wasn't rendered"
+        return
+    fi
+    config="$(yq ea 'select(.kind == "ConfigMap") | .data["collector.yaml"] | select(. != null)' "${dir}/chart.yaml")"
+    if [[ -z "${config}" ]]; then
+        fail "${apps}: otel-cluster's rendered ConfigMap has no collector.yaml"
+        return
+    fi
+    job="$(yq '.receivers["prometheus/victoriametrics"].config.scrape_configs[] | select(.job_name == "kubernetes-pods")' \
+        <<<"${config}")"
+    if [[ -z "${job}" ]]; then
+        fail "${apps}: otel-cluster's prometheus/victoriametrics receiver has no kubernetes-pods job"
+        return
+    fi
+    check "${apps}: the kubernetes-pods job's namespaces" "$(yq -o json -I0 '.podAnnotationScrape.namespaces' "${values}")" \
+        "$(yq -o json -I0 '[.kubernetes_sd_configs[] | select(.role == "pod") | .namespaces.names[]]' <<<"${job}")"
+    [[ "$(yq -r '.podAnnotationScrape.interval // ""' "${values}")" == "" ]] ||
+        check "${apps}: the kubernetes-pods job's interval" "$(yq -r '.podAnnotationScrape.interval' "${values}")" \
+            "$(yq -r '.scrape_interval' <<<"${job}")"
+    check "${apps}: the kubernetes-pods job keeps pods annotated prometheus.io/scrape" "true" \
+        "$(yq -r '[.relabel_configs[] | select(.action == "keep" and
+            (.source_labels | join(",")) == "__meta_kubernetes_pod_annotation_prometheus_io_scrape")] | length > 0' <<<"${job}")"
+    check "${apps}: prometheus/victoriametrics in the metrics/victoriametrics pipeline" "true" \
+        "$(yq -r '.service.pipelines["metrics/victoriametrics"].receivers // [] | contains(["prometheus/victoriametrics"])' \
+            <<<"${config}")"
+}
+
 checked=0
 for apps in "${apps_files[@]}"; do
     cluster_dir="$(dirname "$(dirname "$(dirname "${apps}")")")"
@@ -206,16 +255,17 @@ for apps in "${apps_files[@]}"; do
     cp "${cluster_dir}/flux/cluster-config.yaml" "${work}/${name}/flux/"
     restored="${work}/${name}/apps/inputs/apps.yaml"
     if ! grep -q '^    apps: \[\]$' "${apps}" || ! grep -q '^#    apps:$' "${apps}"; then
-        # Not commented out, bin/ci-apps.sh checks the apps themselves, only the grafana app's GitHub alerting is left
-        if [[ ${#policy_only[@]} -eq 0 ]] && [[ "$(yq -r '[.spec.defaultValues.apps[] | select(.name == "grafana")] |
-            length' "${apps}")" != "0" ]]; then
-            echo "=== ${apps}: the grafana app's GitHub alerting"
+        # Not commented out, bin/ci-apps.sh checks the apps themselves, only the grafana and otel apps' checks are left
+        if [[ ${#policy_only[@]} -eq 0 ]] && [[ "$(yq -r '[.spec.defaultValues.apps[] |
+            select(.name == "grafana" or .name == "otel")] | length' "${apps}")" != "0" ]]; then
+            echo "=== ${apps}: the grafana and otel apps"
             cp "${apps}" "${restored}"
             if ! CI_APPS_WORK_DIR="${work}/${name}-render" "${ROOT_DIR}/bin/ci-apps.sh" "${restored}" > /dev/null; then
                 fail "${apps}: bin/ci-apps.sh on the apps"
             fi
             grafana "${restored}" "${work}/${name}/flux/cluster-config.yaml" "${work}/${name}-render"
             rules "${restored}" "${work}/${name}-render"
+            scrape "${restored}" "${work}/${name}-render"
         fi
         continue
     fi
@@ -235,6 +285,7 @@ for apps in "${apps_files[@]}"; do
     if [[ ${#policy_only[@]} -eq 0 ]]; then
         grafana "${restored}" "${work}/${name}/flux/cluster-config.yaml" "${work}/${name}-render"
         rules "${restored}" "${work}/${name}-render"
+        scrape "${restored}" "${work}/${name}-render"
     fi
 done
 
