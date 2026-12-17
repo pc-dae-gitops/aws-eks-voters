@@ -12,7 +12,7 @@ data:
   ingressClassName: "nginx"
   clusterName: "voters"
   dnsSuffix: "52.209.211.230.sslip.io"
-  clusterIP: ""
+  clusterIP: "172.20.211.186"
   scmType: "github"
   # The organisation's own registry host, CORP_REGISTRY, empty for Docker Hub. Not paulcarltondae, a common shell variable,
   # e.g. a Docker Hub namespace, that the charts would put in front of their own paulcarltondae/... image paths
