@@ -52,6 +52,9 @@ jobs:
       - run: bin/ci-apps.sh
       # The apps a cluster has commented out, e.g. target-cluster's, restored, and the grafana app's GitHub alerting
       - run: bin/ci-apps-restored.sh
+      # Every runner scale set name is registered by one cluster only, e.g. the kind cluster's claude-* and the EKS
+      # cluster's aws-claude-*, which CLAUDE_AGENT_RUNNER chooses between
+      - run: bin/ci-runner-scale-sets.sh
 
   workflows:
     needs: changes
