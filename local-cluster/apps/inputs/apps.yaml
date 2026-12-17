@@ -268,6 +268,11 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              runner:
+                # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
+                # chart's runner.cache. Not for the cd-* apps, which publish with credentials
+                cache:
+                  enabled: true
 
       - name: pc-dae-voters-voters-local-runners
         namespace: arc-pc-dae-voters-voters-runners
@@ -294,6 +299,11 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              runner:
+                # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
+                # chart's runner.cache. Not for the cd-* apps, which publish with credentials
+                cache:
+                  enabled: true
 
       - name: pc-dae-gitops-mac-k8s-local-runners
         namespace: arc-pc-dae-gitops-mac-k8s-runners
@@ -320,6 +330,11 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              runner:
+                # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
+                # chart's runner.cache. Not for the cd-* apps, which publish with credentials
+                cache:
+                  enabled: true
 
       # This repository's CI, .github/workflows/ci.yaml, runs on its runner scale set. Runner image 0.4.0, for the
       # python3, npm, helm, yq and jq the CI scripts use, see bin/ci-*.sh
@@ -348,6 +363,11 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.5.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              runner:
+                # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
+                # chart's runner.cache. Not for the cd-* apps, which publish with credentials
+                cache:
+                  enabled: true
 
       # Claude agent runners, one runner scale set per repository, claude-<owner>-<repository>, the name the repository's
       # Claude agent workflow runs on, see the Claude agent section of pc-dae-gitops/mac-k8s's README. Only one cluster
@@ -388,6 +408,10 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
+                # chart's runner.cache
+                cache:
+                  enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
                 # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
                 # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
@@ -445,6 +469,10 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
+                # chart's runner.cache
+                cache:
+                  enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
                 # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
                 # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
@@ -502,6 +530,10 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
+                # chart's runner.cache
+                cache:
+                  enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
                 # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
                 # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
@@ -559,6 +591,10 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
+                # chart's runner.cache
+                cache:
+                  enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
                 # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
                 # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
