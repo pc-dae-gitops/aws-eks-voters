@@ -322,13 +322,6 @@ spec:
 #          sourceGitHubRepo: observability
 #          sourceBranch: main
 #          sourceSecret: observability-git-token
-#        config:
-#          # The pc-dae-claude-mon GitHub App's App ID and its installation ID on pc-dae-gitops, the numbers in
-#          # GITHUB_CLAUDE_MON_APP_ID and GITHUB_CLAUDE_MON_APP_INSTALL_ID in your bash profile. Fill them in before
-#          # restoring this app, the grafana chart doesn't render while they aren't numbers. They aren't secret, and
-#          # Flux only substitutes cluster-config and these values in a release's values, not your environment
-#          claudeMonAppId: ""
-#          claudeMonAppInstallId: ""
 #        secrets:
 #          observability-git-token:
 #            password: ${GITHUB_TOKEN_OBSERV_READ}
@@ -356,6 +349,9 @@ spec:
 #                  enabled: true
 #                  app:
 #                    enabled: true
+#                    # The pc-dae-claude-mon App's App ID and installation ID on pc-dae-gitops, from cluster-config,
+#                    # which setup.sh writes from GITHUB_CLAUDE_MON_APP_ID and GITHUB_CLAUDE_MON_APP_INSTALL_ID in your
+#                    # bash profile. The chart doesn't render while they aren't numbers
 #                    appId: "${claudeMonAppId}"
 #                    installationId: "${claudeMonAppInstallId}"
 #                    privateKeySecret:

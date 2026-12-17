@@ -198,7 +198,7 @@ Only the EKS cluster runs Grafana. Its `grafana` app in `target-cluster/apps/inp
   export GITHUB_CLAUDE_MON_APP_INSTALL_ID=...
   ```
 
-- Put the App ID and installation ID in the app's `config`, `claudeMonAppId` and `claudeMonAppInstallId`. Flux substitutes only `cluster-config` and the app's `config` in its release values, not your environment. They aren't secret, and the chart doesn't render until they're numbers.
+- Run `setup.sh` in `target-cluster`. It writes the App ID and installation ID to the cluster's `cluster-config`, as `claudeMonAppId` and `claudeMonAppInstallId`, from `GITHUB_CLAUDE_MON_APP_ID` and `GITHUB_CLAUDE_MON_APP_INSTALL_ID`, the same way it writes `dnsSuffix`, and Flux substitutes them in the app's release values. They aren't secret, and the chart doesn't render until they're numbers. This needs mac-k8s's `resources/cluster-config.yaml` to have them, see [pc-dae-gitops/mac-k8s#66](https://github.com/pc-dae-gitops/mac-k8s/issues/66). Until then, `setup.sh` drops them from `flux/cluster-config.yaml` when it rewrites it.
 
 ## Destroy
 

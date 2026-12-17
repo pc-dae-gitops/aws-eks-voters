@@ -3,9 +3,10 @@
 # Checks the apps a cluster has commented out, so they still work when they're restored: an apps.yaml with
 # "    apps: []" followed by a commented out "#    apps:" list, e.g. target-cluster's while the EKS cluster's AWS account
 # is over budget, is restored as its comment says, by removing "apps: []" and the leading # of the lines below it,
-# then checked with bin/ci-apps.sh, in a copy of the cluster's folder with its cluster-config. Config values left
-# empty for the owner to fill in, the pc-dae-claude-mon App's IDs, get test numbers, as the grafana chart refuses to
-# render without them. Then, when the grafana app turns on alerting.github, checks the rendered External Secrets
+# then checked with bin/ci-apps.sh, in a copy of the cluster's folder with its cluster-config. The cluster-config's
+# pc-dae-claude-mon App IDs, claudeMonAppId and claudeMonAppInstallId, which setup.sh writes from the owner's
+# environment, get test numbers in the copy when they're empty, as the grafana chart refuses to render without them.
+# Then, when the grafana app turns on alerting.github, checks the rendered External Secrets
 # GithubAccessToken generator and ExternalSecret: the App's IDs, a token limited to Contents write on this cluster's
 # repository, one contact point, github-<GitHubRepo>, sending to that repository's dispatches API, and a policy routing
 # the cluster's clusterName to it. apps.yaml files with no commented out list are skipped.
@@ -104,9 +105,9 @@ for apps in "${apps_files[@]}"; do
         fail "${apps}: the commented out apps aren't valid YAML once restored"
         continue
     fi
-    yq -i "(.spec.defaultValues.apps[].config | select(. != null) | .claudeMonAppId | select(. == \"\")) = \"${TEST_APP_ID}\" |
-        (.spec.defaultValues.apps[].config | select(. != null) | .claudeMonAppInstallId | select(. == \"\")) = \"${TEST_INSTALL_ID}\"" \
-        "${restored}"
+    yq -i "(.data.claudeMonAppId | select(. == \"\")) = \"${TEST_APP_ID}\" |
+        (.data.claudeMonAppInstallId | select(. == \"\")) = \"${TEST_INSTALL_ID}\"" \
+        "${work}/${name}/flux/cluster-config.yaml"
     checked=$((checked + 1))
     if ! CI_APPS_WORK_DIR="${work}/${name}-render" "${ROOT_DIR}/bin/ci-apps.sh" "${policy_only[@]}" "${restored}"; then
         fail "${apps}: bin/ci-apps.sh on the restored apps"

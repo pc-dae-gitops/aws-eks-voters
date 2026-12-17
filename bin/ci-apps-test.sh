@@ -193,11 +193,19 @@ function commented() {
         '  namespace: flux-system' 'spec:' '  type: Static' '  defaultValues:' '    apps: []' '#    apps:' "$@"
 }
 expect pass "the repository's commented out apps" "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only
-# shellcheck disable=SC2016 # the variable is for Flux to substitute
-expect pass "commented out apps that restore" "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only "$(commented \
-    '#      - name: example' '#        namespace: example' '#        config:' '#          claudeMonAppId: ""' \
-    '#        releases:' '#          - name: example' '#            values:' '#              clusters:' \
+# The App IDs are empty in the cluster-config until setup.sh writes them, the restored copy gets test numbers
+# shellcheck disable=SC2016 # the variables are for Flux to substitute
+restores="$(commented '#      - name: example' '#        namespace: example' '#        releases:' \
+    '#          - name: example' '#            values:' '#              appId: "${claudeMonAppId}"' \
+    '#              installationId: "${claudeMonAppInstallId}"' '#              clusters:' \
     '#                - ${clusterName}' | cluster restores)"
+printf '  claudeMonAppId: ""\n  claudeMonAppInstallId: ""\n' >> "${work}/restores/flux/cluster-config.yaml"
+expect pass "commented out apps that restore, with empty App IDs in the cluster-config" \
+    "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only "${restores}"
+if [[ "$(yq -r '.data.claudeMonAppId' "${work}/restores/flux/cluster-config.yaml")" != "" ]]; then
+    echo "FAIL: bin/ci-apps-restored.sh changed the cluster's own cluster-config" >&2
+    failures=$((failures + 1))
+fi
 # shellcheck disable=SC2016 # the variable is for Flux to substitute
 expect fail "commented out apps that aren't valid YAML once restored" "${ROOT_DIR}/bin/ci-apps-restored.sh" \
     --policy-only "$(commented '#      - name: example' '#        namespace: example' '#        releases:' \
