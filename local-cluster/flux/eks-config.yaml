@@ -23,3 +23,6 @@ data:
   owner_email: "paul.carlton@dae.mn"
   tf_state_bucket: "tfstate-477780047633-eu-west-1-voters"
   tf_lock_table: "tfstate-lock-voters"
+  # Namespaces on the EKS cluster whose claude-runner-sa gets the Claude agent's read-only AWS role, see
+  # terraform/aws/eks/claude-agent.tf
+  claude_agent_namespaces: ""
