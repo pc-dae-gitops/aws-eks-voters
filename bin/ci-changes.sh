@@ -4,7 +4,7 @@
 # false, for $GITHUB_OUTPUT:
 #   yaml        YAML files under local-cluster, target-cluster and resources, or .yamllint.yaml
 #   apps        the clusters' apps, apps/inputs/apps.yaml, or the cluster-config.yaml their variables come from
-#   workflows   .github/workflows, .github/actions and .github/actionlint.yaml
+#   workflows   .github/workflows, .github/actions, .github/actionlint.yaml and bin/ci-runs-on, the runs-on test
 #   markdown    Markdown files, or .markdownlint-cli2.yaml
 #   ci_scripts  bin/ci-*.sh
 # A change to the CI scripts or workflow runs every check.
@@ -34,6 +34,6 @@ function check() {
 
 echo "yaml=$(check '^((local-cluster|target-cluster|resources)/.*\.ya?ml|\.yamllint\.yaml)$')"
 echo "apps=$(check '^(local-cluster|target-cluster)/(apps/inputs/apps|flux/cluster-config)\.yaml$')"
-echo "workflows=$(check '^\.github/(workflows/|actions/|actionlint\.yaml$)')"
+echo "workflows=$(check '^(\.github/(workflows/|actions/|actionlint\.yaml$)|bin/ci-runs-on/)')"
 echo "markdown=$(check '(\.md|^\.markdownlint-cli2\.yaml)$')"
 echo "ci_scripts=${ci}"

@@ -81,6 +81,10 @@ head="$(commit .github/workflows/claude.yaml)"
 expect "${base}" "${head}" "$(outputs false false true false false)"
 
 base="${head}"
+head="$(commit bin/ci-runs-on/test.mjs)"
+expect "${base}" "${head}" "$(outputs false false true false false)"
+
+base="${head}"
 head="$(commit README.md)"
 expect "${base}" "${head}" "$(outputs false false false true false)"
 
