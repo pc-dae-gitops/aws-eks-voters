@@ -343,13 +343,21 @@ if [[ "$(grep -c '^#' "${work}/restored-buildkit/apps/inputs/apps.yaml")" -lt 5 
     failures=$((failures + 1))
 fi
 
-# bin/ci-runner-scale-sets.sh: the repository's scale set names are unique, the same name in two clusters, or a
-# runner set without a name, fail
+# bin/ci-runner-scale-sets.sh: the repository's scale set names are unique and every kind one has an aws- one, the
+# same name in two clusters, a kind scale set without an aws- one, or a runner set without a name, fail
 expect pass "the repository's runner scale set names" "${ROOT_DIR}/bin/ci-runner-scale-sets.sh"
 sed 's/runnerScaleSetName: aws-claude-pc-dae-voters-voters$/runnerScaleSetName: claude-pc-dae-voters-voters/' \
     "${ROOT_DIR}/target-cluster/apps/inputs/apps.yaml" > "${work}/duplicate-scale-set.yaml"
 expect fail "a runner scale set name in two clusters" "${ROOT_DIR}/bin/ci-runner-scale-sets.sh" \
     "${ROOT_DIR}/local-cluster/apps/inputs/apps.yaml" "${work}/duplicate-scale-set.yaml"
+# A kind scale set without its aws- one on the EKS cluster, e.g. the alerts workflow's
+# aws-pc-dae-gitops-aws-eks-voters-runners, fails
+sed 's/runnerScaleSetName: aws-pc-dae-gitops-aws-eks-voters-runners$/runnerScaleSetName: aws-example-runners/' \
+    "${ROOT_DIR}/target-cluster/apps/inputs/apps.yaml" > "${work}/missing-prefixed-scale-set.yaml"
+expect fail "a kind runner scale set with no aws- one" "${ROOT_DIR}/bin/ci-runner-scale-sets.sh" --prefix aws \
+    "${ROOT_DIR}/local-cluster/apps/inputs/apps.yaml" "${work}/missing-prefixed-scale-set.yaml"
+expect pass "the same without --prefix" "${ROOT_DIR}/bin/ci-runner-scale-sets.sh" \
+    "${ROOT_DIR}/local-cluster/apps/inputs/apps.yaml" "${work}/missing-prefixed-scale-set.yaml"
 expect fail "a runner set without runnerScaleSetName" "${ROOT_DIR}/bin/ci-runner-scale-sets.sh" \
     "$(app claude-example "" | sed '/runnerScaleSetName:/d' | cluster no-scale-set-name)"
 
