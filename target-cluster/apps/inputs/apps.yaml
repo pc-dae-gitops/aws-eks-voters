@@ -183,7 +183,7 @@ spec:
               # CI or CD runner, which may burst to 4 CPUs, a whole t3.xlarge, filled a node, they got almost no CPU,
               # the ingesters missed the distributors' stream rate requests, which time out after 500ms, and the
               # distributors logged errors, see issue #71. Requests give them a share of a busy node's CPU. No limits,
-              # so they can still burst and aren't throttled or OOM killed. About 1.4 CPUs and 3.2Gi in all, the node
+              # so they can still burst and aren't throttled or OOM killed. About 1.6 CPUs and 6.1Gi in all, the node
               # group has no autoscaler. bin/ci-apps.sh checks every component sets them on a cluster that isn't kind
               scaling:
                 distributed:
@@ -201,8 +201,13 @@ spec:
                     resources: {requests: {cpu: 50m, memory: 128Mi}}
                   compactor:
                     resources: {requests: {cpu: 50m, memory: 128Mi}}
+                  # Mines patterns from every log line the distributors tee to it, in bursts of up to about 1 CPU,
+                  # and holds 3 hours of patterns, about 2.5Gi. At 50m CPU it starved when a runner shared its node,
+                  # the distributors' pushes to it timed out, after pattern_ingester.connection_timeout, and they
+                  # logged an error for each, which fired KubePodLogErrors, see issues #104 and #105. bin/ci-apps.sh
+                  # checks it requests at least 250m and 2Gi
                   patternIngester:
-                    resources: {requests: {cpu: 50m, memory: 128Mi}}
+                    resources: {requests: {cpu: 250m, memory: 3Gi}}
                   gateway:
                     resources: {requests: {cpu: 25m, memory: 32Mi}}
               upstream:

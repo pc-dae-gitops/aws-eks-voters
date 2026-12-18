@@ -7,8 +7,8 @@
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
 # cluster that isn't kind without listener requests or with a listener CPU request over 100m, a BuildKit runner set on a
 # cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a distributed Loki on a
-# cluster that isn't kind without every component's CPU and memory requests or ingestion limits above Loki's defaults,
-# a cluster-config
+# cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
+# CPU or 2Gi, or without ingestion limits above Loki's defaults, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
@@ -232,12 +232,14 @@ APP
 }
 LOKI_SCALING='              scaling:
                 distributed:'
-for component in ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester \
-    gateway; do
+for component in ingester distributor querier queryFrontend queryScheduler indexGateway compactor gateway; do
     LOKI_SCALING+="
                   ${component}:
                     resources: {requests: {cpu: 50m, memory: 64Mi}}"
 done
+LOKI_SCALING+="
+                  patternIngester:
+                    resources: {requests: {cpu: 250m, memory: 2Gi}}"
 LOKI_LIMITS_YAML='              loki:
                 loki:
                   limits_config:
@@ -256,6 +258,18 @@ expect fail "a distributed Loki without the gateway's memory request on a cluste
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app distributed "$(sed '/gateway:$/{n;s/, memory: 64Mi//}' <<<"${LOKI_SCALING}")" |
         cluster eks-loki-no-gateway-memory "" false)"
+expect fail "a distributed Loki with the pattern ingester's CPU request under 250m on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING/cpu: 250m, memory: 2Gi/cpu: 50m, memory: 2Gi}" |
+        cluster eks-loki-pattern-cpu "" false)"
+expect fail "a distributed Loki with the pattern ingester's memory request under 2Gi on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING/cpu: 250m, memory: 2Gi/cpu: 250m, memory: 2000Mi}" |
+        cluster eks-loki-pattern-memory "" false)"
+expect pass "a distributed Loki with the pattern ingester's requests as 0.5 CPU and 2147483648 bytes" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING/cpu: 250m, memory: 2Gi/cpu: 0.5, memory: 2147483648}" |
+        cluster eks-loki-pattern-units "" false)"
 expect fail "a distributed Loki without ingestion limits on a cluster that isn't kind" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app distributed "${LOKI_SCALING%%"${LOKI_LIMITS_YAML}"}" | cluster eks-loki-no-limits "" false)"
