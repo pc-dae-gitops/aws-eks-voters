@@ -35,6 +35,12 @@
 #    chart's are none, and the BestEffort pods got almost no CPU when a runner filled their node, so the ingesters
 #    missed the distributors' stream rate requests. When rendered, each component's workload, labelled
 #    app.kubernetes.io/component=<component in kebab case>, has those requests in its first container.
+#  - On a cluster that isn't kind, every distributed pc-dae/observability loki chart release sets
+#    loki.loki.limits_config.ingestion_burst_size_mb so each distributor's share of it, the burst divided by
+#    scaling.distributed.distributor.replicas, default 2, is at least 8MB: Loki's default, 6MB, is shared by the
+#    distributors, and a share smaller than one of the otel gateway's batches, up to 5000 lines, about 4.7MB, rejects
+#    it with HTTP 429 however long the gateway retries, see issue #88. When rendered, the loki ConfigMap's config.yaml
+#    has the limits_config ingestion_rate_mb and ingestion_burst_size_mb the values set.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -53,7 +59,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.8
+# Version: 1.9
 
 set -euo pipefail
 
@@ -65,6 +71,8 @@ MAC_K8S_REPO="${MAC_K8S_REPO:-https://github.com/pc-dae-gitops/mac-k8s.git}"
 MAC_K8S_REF="${MAC_K8S_REF:-main}"
 LISTENER_MAX_CPU_MILLICORES=100
 LOKI_CHART="./loki/loki"
+LOKI_MIN_DISTRIBUTOR_BURST_MB=8
+LOKI_DEFAULT_DISTRIBUTORS=2
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
     gateway)
 
@@ -281,6 +289,33 @@ function loki_requests() {
             [$app.name + ", release " + .name, ($r.cpu // "" | tostring), ($r.memory // "" | tostring)] | @tsv' \
             "${apps}")
     done
+}
+
+# loki_limits <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the distributed loki chart releases whose
+# distributors' share of loki.loki.limits_config.ingestion_burst_size_mb, Loki's default 6MB when not set, is less than
+# LOKI_MIN_DISTRIBUTOR_BURST_MB, so they reject the otel gateway's larger batches
+function loki_limits() {
+    local apps="$1" kind release burst replicas
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" != "true" ]] || return 0
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release burst replicas; do
+        [[ -n "${release}" ]] || continue
+        if ! [[ "${burst}" =~ ^[0-9]+(\.[0-9]+)?$ && "${replicas}" =~ ^[1-9][0-9]*$ ]]; then
+            fail "${apps}: ${release}: loki.loki.limits_config.ingestion_burst_size_mb \"${burst}\" or" \
+                "scaling.distributed.distributor.replicas \"${replicas}\" isn't a number"
+        elif ! awk -v b="${burst}" -v r="${replicas}" -v m="${LOKI_MIN_DISTRIBUTOR_BURST_MB}" 'BEGIN {exit !(b / r >= m)}'
+        then
+            fail "${apps}: ${release}: loki.loki.limits_config.ingestion_burst_size_mb ${burst} shared by ${replicas}" \
+                "distributors is less than ${LOKI_MIN_DISTRIBUTOR_BURST_MB}MB each, they reject the otel gateway's" \
+                "batches of up to about 4.7MB with HTTP 429"
+        fi
+    done < <(CHART="${LOKI_CHART}" DEFAULT_REPLICAS="${LOKI_DEFAULT_DISTRIBUTORS}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and .values.mode == "distributed") |
+        [$app.name + ", release " + .name, (.values.loki.loki.limits_config.ingestion_burst_size_mb // 6 | tostring),
+            (.values.scaling.distributed.distributor.replicas // strenv(DEFAULT_REPLICAS) | tostring)] | @tsv' \
+        "${apps}")
 }
 
 # registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
@@ -549,7 +584,23 @@ function source_release() {
         if [[ "${chart}" == "${LOKI_CHART}" && "${upstream}" == "loki" ]]; then
             loki_rendered_requests "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
                 "${apps}: ${app}, release ${name}"
+            loki_rendered_limits "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
+                "${apps}: ${app}, release ${name}"
         fi
+    done
+}
+
+# loki_rendered_limits <values.yaml> <rendered loki chart> <description>: the loki ConfigMap's config.yaml has the
+# limits_config ingestion_rate_mb and ingestion_burst_size_mb that loki.loki.limits_config sets
+function loki_rendered_limits() {
+    local key want got config
+    config="$(yq ea -r 'select(.kind == "ConfigMap" and .metadata.name == "loki") | .data["config.yaml"]' "$2")"
+    for key in ingestion_rate_mb ingestion_burst_size_mb; do
+        want="$(KEY="${key}" yq -r '.loki.loki.limits_config[strenv(KEY)] // ""' "$1")"
+        [[ -n "${want}" ]] || continue
+        got="$(KEY="${key}" yq -r '.limits_config[strenv(KEY)] // "none"' <<<"${config}")"
+        [[ "${got}" == "${want}" ]] ||
+            fail "$3: the loki ConfigMap's limits_config.${key} ${got} isn't loki.loki.limits_config.${key} ${want}"
     done
 }
 
@@ -591,6 +642,7 @@ for apps in "${apps_files[@]}"; do
         target_reader "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
         loki_requests "${apps}" "${cluster_config}"
+        loki_limits "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue

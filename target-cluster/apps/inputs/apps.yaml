@@ -209,6 +209,15 @@ spec:
                 loki:
                   timeout: 15m  # The distributed install takes longer than the default 5m, a timeout reinstalls it
               loki:
+                loki:
+                  # Loki's default tenant limits, 4MB/s and a 6MB burst, are shared by the distributors, 2MB/s and 3MB
+                  # each with two, less than one of the otel gateway's batches, up to 5000 lines, about 4.7MB, so when
+                  # the cluster's log volume rose the distributors rejected the gateway's writes with HTTP 429 and
+                  # logged errors, see issue #88. 8MB/s and a 16MB burst each. bin/ci-apps.sh checks a distributor's
+                  # share of the burst on a cluster that isn't kind
+                  limits_config:
+                    ingestion_rate_mb: 16
+                    ingestion_burst_size_mb: 32
                 ingress:
                   enabled: true  # Routed to the loki-gateway in distributed mode
                   ingressClassName: ${ingressClassName}
