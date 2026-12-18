@@ -6,14 +6,15 @@
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
 # cluster that isn't kind without listener requests or with a listener CPU request over 100m, a distributed Loki on a
-# cluster that isn't kind without every component's CPU and memory requests, a cluster-config
+# cluster that isn't kind without every component's CPU and memory requests or ingestion limits above Loki's defaults,
+# a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.8
+# Version: 1.9
 
 set -euo pipefail
 
@@ -213,6 +214,13 @@ for component in ingester distributor querier queryFrontend queryScheduler index
                   ${component}:
                     resources: {requests: {cpu: 50m, memory: 64Mi}}"
 done
+LOKI_LIMITS_YAML='              loki:
+                loki:
+                  limits_config:
+                    ingestion_rate_mb: 16
+                    ingestion_burst_size_mb: 32'
+LOKI_SCALING+="
+${LOKI_LIMITS_YAML}"
 expect pass "a distributed Loki with every component's requests on a cluster that isn't kind" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app distributed "${LOKI_SCALING}" | cluster eks-loki "" false)"
 expect fail "a distributed Loki without requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
@@ -224,6 +232,17 @@ expect fail "a distributed Loki without the gateway's memory request on a cluste
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app distributed "$(sed '/gateway:$/{n;s/, memory: 64Mi//}' <<<"${LOKI_SCALING}")" |
         cluster eks-loki-no-gateway-memory "" false)"
+expect fail "a distributed Loki without ingestion limits on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING%%"${LOKI_LIMITS_YAML}"}" | cluster eks-loki-no-limits "" false)"
+expect fail "a distributed Loki with Loki's default ingestion rate on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING/ingestion_rate_mb: 16/ingestion_rate_mb: 4}" |
+        cluster eks-loki-default-rate "" false)"
+expect fail "a distributed Loki without an ingestion burst on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "$(sed '/ingestion_burst_size_mb/d' <<<"${LOKI_SCALING}")" |
+        cluster eks-loki-no-burst "" false)"
 expect pass "a kind cluster's distributed Loki without requests" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app distributed | cluster kind-loki)"
 expect pass "a monolithic Loki without component requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
