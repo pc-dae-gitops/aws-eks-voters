@@ -209,6 +209,15 @@ spec:
                 loki:
                   timeout: 15m  # The distributed install takes longer than the default 5m, a timeout reinstalls it
               loki:
+                loki:
+                  # The tenant's ingestion rate, Loki's default is 4MB/s for the whole cluster, 2MB/s for each of the
+                  # two distributors, and its burst 6MB for each distributor. The OTel gateway's batches are up to
+                  # 3.5MB, and bursts of logs went over it, so the distributors rejected writes, 429s the gateway
+                  # retries, and logged an error for each, which fired KubePodLogErrors, see issue #87.
+                  # bin/ci-apps.sh checks a distributed Loki on a cluster that isn't kind raises them
+                  limits_config:
+                    ingestion_rate_mb: 16
+                    ingestion_burst_size_mb: 32
                 ingress:
                   enabled: true  # Routed to the loki-gateway in distributed mode
                   ingressClassName: ${ingressClassName}
