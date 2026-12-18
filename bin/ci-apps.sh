@@ -38,7 +38,9 @@
 #    distributor, querier, queryFrontend, queryScheduler, indexGateway, compactor, patternIngester and gateway: the
 #    chart's are none, and the BestEffort pods got almost no CPU when a runner filled their node, so the ingesters
 #    missed the distributors' stream rate requests. When rendered, each component's workload, labelled
-#    app.kubernetes.io/component=<component in kebab case>, has those requests in its first container.
+#    app.kubernetes.io/component=<component in kebab case>, has those requests in its first container. The
+#    patternIngester requests at least 250m CPU and 2Gi: it mines patterns from every log line in bursts of about a CPU
+#    and holds hours of them, and at 50m the distributors' pushes to it timed out and they logged an error for each.
 #  - On a cluster that isn't kind, every distributed loki chart release sets loki.loki.limits_config's
 #    ingestion_rate_mb and ingestion_burst_size_mb above Loki's defaults, 4 and 6: at 4MB/s for the cluster, 2MB/s for
 #    each of two distributors, bursts of the OTel gateway's batches were rejected and the distributors logged an error
@@ -76,6 +78,8 @@ BUILDKIT_MAX_CPU_MILLICORES=2000
 LOKI_CHART="./loki/loki"
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
     gateway)
+# Minimum requests, <component>:<millicores>:<Mi>, for a distributed Loki's components on a cluster that isn't kind
+LOKI_MIN_REQUESTS=(patternIngester:250:2048)
 # Loki's default ingestion limits, a distributed Loki on a cluster that isn't kind must set higher ones
 LOKI_LIMITS=(ingestion_rate_mb:4 ingestion_burst_size_mb:6)
 
@@ -307,7 +311,9 @@ function loki_requests() {
             if [[ -z "${cpu}" || -z "${memory}" ]]; then
                 fail "${apps}: ${release} doesn't set scaling.distributed.${component}.resources.requests' cpu and" \
                     "memory, the chart's are none, so its pods are BestEffort and starve on a busy node"
+                continue
             fi
+            loki_minimum "${apps}" "${release}" "${component}" "${cpu}" "${memory}"
         done < <(CHART="${LOKI_CHART}" COMPONENT="${component}" yq -r '
             .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
             select(.chart == strenv(CHART) and .values.mode == "distributed") |
@@ -315,6 +321,46 @@ function loki_requests() {
             [$app.name + ", release " + .name, ($r.cpu // "" | tostring), ($r.memory // "" | tostring)] | @tsv' \
             "${apps}")
     done
+}
+
+# loki_minimum <apps.yaml> <release> <component> <cpu> <memory>: fails when the component's requests are below its
+# LOKI_MIN_REQUESTS, e.g. the pattern ingester's, which starved at 50m on a runner's node so the distributors' pushes to
+# it timed out
+function loki_minimum() {
+    local entry name min_cpu min_memory m mi
+    for entry in "${LOKI_MIN_REQUESTS[@]}"; do
+        IFS=: read -r name min_cpu min_memory <<<"${entry}"
+        [[ "${name}" == "$3" ]] || continue
+        m="$(millicores "$4")"
+        if [[ -z "${m}" || "${m}" -lt "${min_cpu}" ]]; then
+            fail "$1: $2 requests $4 CPU for scaling.distributed.$3, less than ${min_cpu}m, it starves on a busy node" \
+                "and the distributors' requests to it time out"
+        fi
+        mi="$(mebibytes "$5")"
+        if [[ -z "${mi}" || "${mi}" -lt "${min_memory}" ]]; then
+            fail "$1: $2 requests $5 memory for scaling.distributed.$3, less than ${min_memory}Mi, it uses more"
+        fi
+    done
+}
+
+# mebibytes <memory quantity>: the quantity in Mi, rounded down, e.g. 512Mi is 512, 3Gi is 3072 and 1G is 953, or
+# nothing when it isn't one this script understands
+function mebibytes() {
+    local n
+    if [[ "$1" =~ ^([0-9]+)(Ki|Mi|Gi|Ti|k|M|G|T)?$ ]]; then
+        n="${BASH_REMATCH[1]}"
+        case "${BASH_REMATCH[2]}" in
+            Ki) echo $((n / 1024)) ;;
+            Mi) echo "${n}" ;;
+            Gi) echo $((n * 1024)) ;;
+            Ti) echo $((n * 1024 * 1024)) ;;
+            k) echo $((n * 1000 / 1048576)) ;;
+            M) echo $((n * 1000000 / 1048576)) ;;
+            G) echo $((n * 1000000000 / 1048576)) ;;
+            T) echo $((n * 1000000000000 / 1048576)) ;;
+            *) echo $((n / 1048576)) ;;
+        esac
+    fi
 }
 
 # loki_limits <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the distributed loki chart releases that
