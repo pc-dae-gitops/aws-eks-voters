@@ -50,6 +50,10 @@
 #    ingestion_rate_mb and ingestion_burst_size_mb above Loki's defaults, 4 and 6: at 4MB/s for the cluster, 2MB/s for
 #    each of two distributors, bursts of the OTel gateway's batches were rejected and the distributors logged an error
 #    for each. When rendered, the Loki config, the loki ConfigMap's config.yaml, has those limits.
+#  - On a cluster that isn't kind, every distributed loki chart release sets loki.loki.pattern_ingester's
+#    connection_timeout and client_config.remote_timeout above Loki's defaults, 2s and 5s, unless it disables the
+#    pattern ingester: pushes of a batch of logs to a pattern ingester on a busy node took over 2s, and the distributors
+#    logged an error for each. When rendered, the Loki config has those timeouts.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -68,7 +72,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.11
+# Version: 1.12
 
 set -euo pipefail
 
@@ -87,6 +91,9 @@ LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler index
 LOKI_MIN_REQUESTS=(patternIngester:250:2048)
 # Loki's default ingestion limits, a distributed Loki on a cluster that isn't kind must set higher ones
 LOKI_LIMITS=(ingestion_rate_mb:4 ingestion_burst_size_mb:6)
+# Loki's default pattern ingester timeouts in seconds, under loki.pattern_ingester, a distributed Loki on a cluster that
+# isn't kind must set longer ones
+LOKI_PATTERN_TIMEOUTS=(connection_timeout:2 client_config.remote_timeout:5)
 
 render=true
 if [[ "${1:-}" == "--policy-only" ]]; then
@@ -411,6 +418,43 @@ function loki_limits() {
     done
 }
 
+# seconds <duration>: a Go duration of whole hours, minutes and seconds, e.g. 1m30s, in seconds, or nothing if it isn't one
+function seconds() {
+    local duration="$1" total=0
+    [[ "${duration}" =~ ^([0-9]+h)?([0-9]+m)?([0-9]+s)?$ && -n "${duration}" ]] || return 0
+    [[ -z "${BASH_REMATCH[1]}" ]] || total=$((total + ${BASH_REMATCH[1]%h} * 3600))
+    [[ -z "${BASH_REMATCH[2]}" ]] || total=$((total + ${BASH_REMATCH[2]%m} * 60))
+    [[ -z "${BASH_REMATCH[3]}" ]] || total=$((total + ${BASH_REMATCH[3]%s}))
+    echo "${total}"
+}
+
+# loki_pattern_timeouts <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the distributed loki chart
+# releases with the pattern ingester that don't set loki.loki.pattern_ingester's timeouts above Loki's defaults,
+# LOKI_PATTERN_TIMEOUTS
+function loki_pattern_timeouts() {
+    local apps="$1" kind timeout name default release value
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" != "true" ]] || return 0
+    for timeout in "${LOKI_PATTERN_TIMEOUTS[@]}"; do
+        name="${timeout%%:*}"
+        default="${timeout#*:}"
+        # shellcheck disable=SC2016 # $app is a yq variable
+        while IFS=$'\t' read -r release value; do
+            [[ -n "${release}" ]] || continue
+            value="$(seconds "${value}")"
+            if [[ -z "${value}" ]] || ((value <= default)); then
+                fail "${apps}: ${release} doesn't set loki.loki.pattern_ingester.${name} above Loki's default" \
+                    "${default}s, the distributors log an error for each push to a slow pattern ingester"
+            fi
+        done < <(CHART="${LOKI_CHART}" yq -r '
+            .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+            select(.chart == strenv(CHART) and .values.mode == "distributed" and
+                .values.loki.loki.pattern_ingester.enabled != false) |
+            [$app.name + ", release " + .name, (.values.loki.loki.pattern_ingester.'"${name}"' // "" | tostring)] |
+            @tsv' "${apps}")
+    done
+}
+
 # registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
 function registry() {
     local registry
@@ -701,6 +745,8 @@ function source_release() {
                 "${apps}: ${app}, release ${name}"
             loki_rendered_limits "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
                 "${apps}: ${app}, release ${name}"
+            loki_rendered_pattern_timeouts "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
+                "${apps}: ${app}, release ${name}"
         fi
     done
 }
@@ -740,6 +786,21 @@ function loki_rendered_limits() {
     done
 }
 
+# loki_rendered_pattern_timeouts <values.yaml> <rendered loki chart> <description>: the Loki config, the loki ConfigMap's
+# config.yaml, has the LOKI_PATTERN_TIMEOUTS the values' loki.loki.pattern_ingester set
+function loki_rendered_pattern_timeouts() {
+    local timeout name want got config
+    config="$(yq ea -r 'select(.kind == "ConfigMap" and .metadata.name == "loki") | .data["config.yaml"]' "$2")"
+    for timeout in "${LOKI_PATTERN_TIMEOUTS[@]}"; do
+        name="${timeout%%:*}"
+        want="$(yq -r ".loki.loki.pattern_ingester.${name} // \"\"" "$1")"
+        [[ -n "${want}" ]] || continue
+        got="$(yq -r ".pattern_ingester.${name} // \"none\"" <<<"${config}")"
+        [[ "${got}" == "${want}" ]] ||
+            fail "$3: the Loki config's pattern_ingester.${name} ${got} isn't loki.loki.pattern_ingester.${name} ${want}"
+    done
+}
+
 if [[ "${render}" == "true" ]]; then
     "${ROOT_DIR}/bin/ci-tools.sh" kubeconform
     PATH="${HOME}/.local/bin:${PATH}"
@@ -761,6 +822,7 @@ for apps in "${apps_files[@]}"; do
         buildkit_limits "${apps}" "${cluster_config}"
         loki_requests "${apps}" "${cluster_config}"
         loki_limits "${apps}" "${cluster_config}"
+        loki_pattern_timeouts "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue
