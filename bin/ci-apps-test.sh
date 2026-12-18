@@ -7,7 +7,10 @@
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
 # cluster that isn't kind without listener requests or with a listener CPU request over 100m, a BuildKit runner set on a
 # cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a runner set on a cluster that isn't
-# kind that prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a distributed Loki on a
+# kind that prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a Claude agent
+# runner set without the Grafana Viewer token, CLAUDE_AGENT_GRAFANA_URL, the CA for Grafana's ingress, on a kind cluster
+# targetReader, or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces,
+# an EKS config naming a namespace without a claude-* app, a distributed Loki on a
 # cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
 # CPU or 2Gi, without ingestion limits above Loki's defaults or, unless it disables the pattern ingester, without
 # pattern ingester timeouts above Loki's defaults, a cluster-config
@@ -17,7 +20,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.12
+# Version: 1.13
 
 set -euo pipefail
 
@@ -125,8 +128,32 @@ RESOURCES='              runner:
                   limits:
                     cpu: "4"
                     memory: 8Gi'
+# A kind cluster's Claude agent runner set: Grafana's Viewer token and ingress, the local CA, and the target reader
+# shellcheck disable=SC2016 # Flux's variable, substituted by deploy-apps.sh, not the shell
+GRAFANA_SECRET='          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}'
+CLAUDE_ENV_FROM='                envFromSecrets:
+                  - claude-grafana-viewer-token'
+GRAFANA_URL='                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: https://grafana.example.com'
+GRAFANA_CA_FILE='                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt'
+CUSTOM_CA='              customCA:
+                enabled: true
+                configMapName: local-ca
+                key: CA.cer
+                completeBundle: false'
+KIND_TARGET_READER='              targetReader:
+                enabled: true'
+KIND_CLAUDE="${RESOURCES}
+${CLAUDE_ENV_FROM}
+                extraEnv:
+${GRAFANA_URL}
+${GRAFANA_CA_FILE}
+${CUSTOM_CA}
+${KIND_TARGET_READER}"
 expect pass "a Claude agent runner set with runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app claude-example "${RESOURCES}" | cluster claude-resources)"
+    "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-resources)"
 expect fail "a Claude agent runner set without runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "" | cluster claude-no-resources)"
 expect fail "a Claude agent runner set without a CPU limit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
@@ -220,12 +247,77 @@ TARGET_READER="${RESOURCES}
               targetReader:
                 enabled: true"
 expect pass "a kind cluster's Claude agent runner set with targetReader" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app claude-example "${TARGET_READER}" | cluster target-reader)"
+    "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster target-reader)"
 expect fail "a non-Claude runner set with targetReader" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app cd-example "${TARGET_READER}" | cluster cd-target-reader)"
 expect fail "a Claude agent runner set with targetReader on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app claude-example "${LISTENER}
 ${TARGET_READER}" | cluster eks-target-reader "" false)"
+
+# Every Claude agent runner set has Grafana and the target's read-only access
+expect fail "a Claude agent runner set without the claude-grafana-viewer-token secret" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app claude-example "${KIND_CLAUDE}" | cluster claude-no-grafana-secret)"
+expect fail "a Claude agent runner set whose Grafana token isn't from an environment variable" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET/\$\{CLAUDE_GRAFANA_VIEWER_TOKEN\}/glsa_example}" |
+        cluster claude-literal-grafana-token)"
+expect fail "a Claude agent runner set without claude-grafana-viewer-token in runner.envFromSecrets" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${KIND_CLAUDE/${CLAUDE_ENV_FROM}/}" "${GRAFANA_SECRET}" | cluster claude-no-env-from)"
+expect fail "a Claude agent runner set without CLAUDE_AGENT_GRAFANA_URL" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${KIND_CLAUDE/${GRAFANA_URL}/}" "${GRAFANA_SECRET}" | cluster claude-no-grafana-url)"
+expect fail "a Claude agent runner set with a CLAUDE_AGENT_GRAFANA_URL that isn't a URL" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app claude-example "${KIND_CLAUDE/https:\/\/grafana.example.com/grafana.example.com}" \
+        "${GRAFANA_SECRET}" | cluster claude-bad-grafana-url)"
+expect fail "a Claude agent runner set with Grafana's ingress and no customCA" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app claude-example "${KIND_CLAUDE/${CUSTOM_CA}/}" "${GRAFANA_SECRET}" | cluster claude-no-ca)"
+expect fail "a Claude agent runner set with Grafana's ingress and no CLAUDE_AGENT_GRAFANA_CA_FILE" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${KIND_CLAUDE/${GRAFANA_CA_FILE}/}" "${GRAFANA_SECRET}" | cluster claude-no-ca-file)"
+HTTP_CLAUDE="${KIND_CLAUDE/${CUSTOM_CA}/}"
+expect pass "a Claude agent runner set with Grafana's Service, over http, and no customCA" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${HTTP_CLAUDE/https:\/\/grafana.example.com/http://grafana.grafana.svc}" \
+        "${GRAFANA_SECRET}" | cluster claude-http-grafana)"
+expect fail "a kind cluster's Claude agent runner set without targetReader" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app claude-example "${KIND_CLAUDE/${KIND_TARGET_READER}/}" "${GRAFANA_SECRET}" |
+        cluster claude-no-target-reader)"
+
+# A cluster that isn't kind's Claude agent runner set: AWS_REGION, Grafana's Service, and its namespace in the EKS
+# config's claude_agent_namespaces
+AWS_REGION='                  - name: AWS_REGION
+                    value: eu-west-1'
+EKS_CLAUDE="${LISTENER}
+${RESOURCES}
+${NO_STDOUT_LOG}
+${CLAUDE_ENV_FROM}
+                extraEnv:
+${AWS_REGION}
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: http://grafana.grafana.svc"
+# eks_config <namespaces>: an EKS config with those claude_agent_namespaces, prints its path
+function eks_config() {
+    local file="${work}/eks-config-${RANDOM}.yaml"
+    printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: target-config\ndata:\n  claude_agent_namespaces: "%s"\n' \
+        "$1" > "${file}"
+    echo "${file}"
+}
+EKS_CLAUDE_APPS="$(app claude-example "${EKS_CLAUDE}" "${GRAFANA_SECRET}" | cluster eks-claude "" false)"
+expect pass "a Claude agent runner set on a cluster that isn't kind" env EKS_CONFIG="$(eks_config claude-example)" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${EKS_CLAUDE_APPS}"
+expect pass "a Claude agent runner set on a cluster that isn't kind, with no EKS config" \
+    env EKS_CONFIG="${work}/no-eks-config.yaml" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${EKS_CLAUDE_APPS}"
+expect fail "a Claude agent runner set on a cluster that isn't kind without AWS_REGION" \
+    env EKS_CONFIG="$(eks_config claude-example)" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${EKS_CLAUDE/${AWS_REGION}/}" "${GRAFANA_SECRET}" | cluster eks-claude-no-region "" false)"
+expect fail "a Claude agent runner set whose namespace isn't in claude_agent_namespaces" \
+    env EKS_CONFIG="$(eks_config "")" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${EKS_CLAUDE_APPS}"
+expect fail "claude_agent_namespaces naming a namespace without a claude-* app" \
+    env EKS_CONFIG="$(eks_config "claude-example, example")" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "${EKS_CLAUDE_APPS}"
+expect fail "the repository's EKS config without a claude-* app's namespace" \
+    env EKS_CONFIG="$(eks_config claude-pc-dae-observability)" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "${ROOT_DIR}/target-cluster/apps/inputs/apps.yaml"
 
 # loki_app <mode> [<scaling YAML, indented for the release's values>]: a pc-dae/observability loki app
 function loki_app() {

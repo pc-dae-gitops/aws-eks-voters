@@ -25,6 +25,14 @@
 #    rendered, a release with targetReader has the claude-agent-target secret volume, mounted read only, and
 #    AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE and TARGET_KUBECONFIG in its runner container, and no AWS key in its
 #    environment.
+#  - Every Claude agent runner set, a claude-* app's arc-runners chart release, has the agent's read-only Grafana and
+#    target access: the claude-grafana-viewer-token secret, from an environment variable, in runner.envFromSecrets,
+#    CLAUDE_AGENT_GRAFANA_URL in runner.extraEnv, and with an https URL customCA.enabled and
+#    CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster
+#    targetReader.enabled, on a cluster that isn't kind AWS_REGION, as EKS Pod Identity doesn't set it, and its
+#    namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default local-cluster/flux/eks-config.yaml, which
+#    names no other namespace. When rendered, its runner container has CLAUDE_AGENT_GRAFANA_URL, the secret in its
+#    envFrom, and a mount at CLAUDE_AGENT_GRAFANA_CA_FILE.
 #  - On a cluster that isn't kind, kindCluster not "true", every arc-runners chart release sets listener.resources'
 #    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
 #    chart's default requests, 500m and 1Gi, reserved so much of the EKS cluster's CPU that its CD runners couldn't be
@@ -72,7 +80,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.12
+# Version: 1.13
 
 set -euo pipefail
 
@@ -248,6 +256,70 @@ function target_reader() {
                 "on the EKS cluster the agent reads it in-cluster"
         fi
     done <<<"${offenders}"
+}
+
+# claude_access <apps.yaml> <cluster-config.yaml>: every Claude agent runner set, an arc-runners chart release of a
+# claude-* app, has Grafana and the target's read-only access, see the claude-* apps' comments in the apps.yaml files:
+# the claude-grafana-viewer-token secret, from an environment variable, in runner.envFromSecrets, and
+# CLAUDE_AGENT_GRAFANA_URL, an http(s) URL, in runner.extraEnv; with an https URL, customCA.enabled and
+# CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster,
+# targetReader.enabled. On a cluster that isn't kind, AWS_REGION in runner.extraEnv, as EKS Pod Identity doesn't set it,
+# and its namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default local-cluster/flux/eks-config.yaml
+# beside the cluster's folder, when it exists, which names no namespace without a claude-* app
+function claude_access() {
+    local apps="$1" kind eks_config namespaces release namespace secret env_from url ca_file custom_ca target_reader
+    local region ns
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    eks_config="${EKS_CONFIG:-$(dirname "$(dirname "$(dirname "$(dirname "$(dirname "${apps}")")")")")/local-cluster/flux/eks-config.yaml}"
+    namespaces=""
+    if [[ "${kind}" != "true" && -f "${eks_config}" ]]; then
+        namespaces="$(yq -r '.data.claude_agent_namespaces // ""' "${eks_config}" | tr ',' '\n' | sed 's/^ *//; s/ *$//')"
+    fi
+    # shellcheck disable=SC2016 # $app, $env and $values are yq variables
+    # Unit separated, as a tab IFS would merge the empty fields
+    while IFS=$'\037' read -r release namespace secret env_from url ca_file custom_ca target_reader region; do
+        [[ -n "${release}" ]] || continue
+        [[ "${secret}" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}$ ]] ||
+            fail "${apps}: ${release} has no claude-grafana-viewer-token secret with GRAFANA_SERVICE_ACCOUNT_TOKEN from an" \
+                "environment variable, e.g. \${CLAUDE_GRAFANA_VIEWER_TOKEN}, the agent's Grafana MCP server needs it"
+        [[ "${env_from}" == "true" ]] ||
+            fail "${apps}: ${release} doesn't have claude-grafana-viewer-token in runner.envFromSecrets"
+        if [[ ! "${url}" =~ ^https?://[^[:space:]/]+ ]]; then
+            fail "${apps}: ${release} doesn't set CLAUDE_AGENT_GRAFANA_URL in runner.extraEnv to an http(s) URL, the" \
+                "agent has no Grafana"
+        elif [[ "${url}" == https://* && ("${custom_ca}" != "true" || -z "${ca_file}") ]]; then
+            fail "${apps}: ${release} uses Grafana's ingress, ${url}, without customCA.enabled and" \
+                "CLAUDE_AGENT_GRAFANA_CA_FILE, its certificate is from the local CA, which the runner image doesn't trust"
+        fi
+        if [[ "${kind}" == "true" ]]; then
+            [[ "${target_reader}" == "true" ]] ||
+                fail "${apps}: ${release} doesn't set targetReader.enabled, the agent can't read the EKS target cluster" \
+                    "or its AWS account"
+        else
+            [[ -n "${region}" ]] ||
+                fail "${apps}: ${release} doesn't set AWS_REGION in runner.extraEnv, EKS Pod Identity doesn't set it"
+            if [[ -f "${eks_config}" ]] && ! grep -qxF "${namespace}" <<<"${namespaces}"; then
+                fail "${apps}: ${release}'s namespace, ${namespace}, isn't in ${eks_config}'s claude_agent_namespaces," \
+                    "so its claude-runner-sa has no read-only AWS role"
+            fi
+        fi
+    done < <(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^claude-")) | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART)) | .values as $values | ($values.runner.extraEnv // []) as $env |
+        [$app.name + ", release " + .name, $app.namespace,
+            ($app.secrets["claude-grafana-viewer-token"].GRAFANA_SERVICE_ACCOUNT_TOKEN // "" | tostring),
+            ([$values.runner.envFromSecrets // [] | .[] | select(. == "claude-grafana-viewer-token")] | length > 0),
+            ([$env[] | select(.name == "CLAUDE_AGENT_GRAFANA_URL") | .value // ""] | .[0] // "" | tostring),
+            ([$env[] | select(.name == "CLAUDE_AGENT_GRAFANA_CA_FILE") | .value // ""] | .[0] // "" | tostring),
+            ($values.customCA.enabled // false), ($values.targetReader.enabled // false),
+            ([$env[] | select(.name == "AWS_REGION") | .value // ""] | .[0] // "" | tostring)] | @tsv' "${apps}" |
+        tr '\t' '\037')
+    # Every namespace in claude_agent_namespaces is a claude-* app's, so the role isn't given to another namespace
+    for ns in ${namespaces}; do
+        NS="${ns}" yq --exit-status '[.spec.defaultValues.apps // [] | .[] | select((.name | test("^claude-")) and
+            .namespace == strenv(NS))] | length > 0' "${apps}" > /dev/null ||
+            fail "${eks_config}: claude_agent_namespaces names ${ns}, which isn't a claude-* app's namespace in ${apps}"
+    done
 }
 
 # millicores <CPU quantity>: the quantity in millicores, e.g. 25m is 25, 0.1 is 100 and 2 is 2000, or nothing when it
@@ -624,6 +696,27 @@ function release() {
             .name' "${dir}/pod.yaml")" ]] ||
             fail "${apps}: ${app}, release ${name}: the runner container has an AWS key in its environment"
     fi
+
+    # A Claude agent runner set's runner container has Grafana's URL and Viewer token, and the CA file it names is
+    # mounted
+    if [[ "${app}" == claude-* ]]; then
+        local grafana_url ca_file
+        grafana_url="$(yq -r '[.runner.extraEnv // [] | .[] | select(.name == "CLAUDE_AGENT_GRAFANA_URL") | .value] |
+            .[0] // ""' "${dir}/values.yaml")"
+        [[ -n "${grafana_url}" && "$(yq -r '[.spec.containers[] | select(.name == "runner") | .env // [] | .[] |
+            select(.name == "CLAUDE_AGENT_GRAFANA_URL") | .value] | .[0] // ""' "${dir}/pod.yaml")" == "${grafana_url}" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container has no CLAUDE_AGENT_GRAFANA_URL"
+        [[ -n "$(yq -r '.spec.containers[] | select(.name == "runner") | .envFrom // [] | .[] |
+            select(.secretRef.name == "claude-grafana-viewer-token") | .secretRef.name' "${dir}/pod.yaml")" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container doesn't get the claude-grafana-viewer-token secret"
+        ca_file="$(yq -r '[.runner.extraEnv // [] | .[] | select(.name == "CLAUDE_AGENT_GRAFANA_CA_FILE") | .value] |
+            .[0] // ""' "${dir}/values.yaml")"
+        if [[ -n "${ca_file}" ]]; then
+            [[ -n "$(CA_FILE="${ca_file}" yq -r '.spec.containers[] | select(.name == "runner") | .volumeMounts // [] |
+                .[] | select(.mountPath == strenv(CA_FILE)) | .name' "${dir}/pod.yaml")" ]] ||
+                fail "${apps}: ${app}, release ${name}: nothing is mounted at CLAUDE_AGENT_GRAFANA_CA_FILE, ${ca_file}"
+        fi
+    fi
 }
 
 # source_repo <server> <org> <repository> <branch>: clones an app's source repository once, prints its directory
@@ -817,6 +910,7 @@ for apps in "${apps_files[@]}"; do
         registry "${cluster_config}"
         cache "${apps}" "${cluster_config}"
         target_reader "${apps}" "${cluster_config}"
+        claude_access "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
         stdout_log "${apps}" "${cluster_config}"
         buildkit_limits "${apps}" "${cluster_config}"
