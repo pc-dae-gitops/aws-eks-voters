@@ -5,7 +5,8 @@
 # kind cluster's local registry, a Claude agent runner set without runner.resources' requests and limits, a voters app
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
-# cluster that isn't kind without listener requests or with a listener CPU request over 100m, a distributed Loki on a
+# cluster that isn't kind without listener requests or with a listener CPU request over 100m, a BuildKit runner set on a
+# cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a distributed Loki on a
 # cluster that isn't kind without every component's CPU and memory requests or ingestion limits above Loki's defaults,
 # a cluster-config
 # registry that isn't a host, a variable with no
@@ -14,7 +15,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.9
+# Version: 1.10
 
 set -euo pipefail
 
@@ -166,6 +167,29 @@ for cpu in 500m 101m 0.5 1 '"1"' 1Ki; do
     expect fail "a runner set with a ${cpu} listener CPU request on a cluster that isn't kind" \
         "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
         "$(app example "${LISTENER/cpu: 25m/cpu: ${cpu}}" | cluster "eks-listener-${cpu//[.\"]/-}" "" false)"
+done
+
+# A cluster that isn't kind's BuildKit runner sets must limit BuildKit's CPU
+BUILDKIT_LIMIT="${LISTENER}
+${BUILDKIT}
+                  resources:
+                    limits:
+                      cpu: \"2\""
+expect pass "a kind cluster's cd-* app with BuildKit and no BuildKit CPU limit" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app cd-example "${BUILDKIT}" | cluster kind-buildkit-no-limit)"
+expect fail "a cd-* app with BuildKit and no BuildKit CPU limit on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app cd-example "${LISTENER}
+${BUILDKIT}" | cluster eks-buildkit-no-limit "" false)"
+for cpu in '"2"' 2 1500m 0.5; do
+    expect pass "a cd-* app with a ${cpu} BuildKit CPU limit on a cluster that isn't kind" \
+        "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app cd-example "${BUILDKIT_LIMIT/cpu: \"2\"/cpu: ${cpu}}" | cluster "eks-buildkit-${cpu//[.\"]/-}" "" false)"
+done
+for cpu in '"4"' 2001m 2.5 1Ki; do
+    expect fail "a cd-* app with a ${cpu} BuildKit CPU limit on a cluster that isn't kind" \
+        "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app cd-example "${BUILDKIT_LIMIT/cpu: \"2\"/cpu: ${cpu}}" | cluster "eks-buildkit-${cpu//[.\"]/-}" "" false)"
 done
 
 TARGET_READER="${RESOURCES}
