@@ -504,6 +504,43 @@ spec:
                     cpu: 25m
                     memory: 64Mi
 
+      # This repository's runner scale set, aws-pc-dae-gitops-aws-eks-voters-runners. Its alerts workflow,
+      # .github/workflows/alerts.yaml, calls pc-dae-gitops/mac-k8s's alert-issues workflow, which runs on
+      # <RUNNER_PREFIX>-<owner>-<repository>-runners, so with RUNNER_PREFIX aws its jobs wait for this scale set. No
+      # credentials, like the kind cluster's pc-dae-gitops-aws-eks-voters-local-runners, the alert-issues job only calls
+      # the GitHub API with the Claude agent's App, from the repository's secrets
+      - name: pc-dae-gitops-aws-eks-voters-local-runners
+        namespace: arc-pc-dae-gitops-aws-eks-voters-runners
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          arc-runners/pc-dae-gitops-aws-eks-voters-gha:
+            github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
+            github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
+            github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: pc-dae
+            chart: ./local-cluster/apps/arc-runners/chart
+            values:
+              githubConfigUrl: https://github.com/pc-dae-gitops/aws-eks-voters
+              githubConfigSecret: pc-dae-gitops-aws-eks-voters-gha
+              runnerScaleSetName: aws-pc-dae-gitops-aws-eks-voters-runners
+              minRunners: 0  # Runners start when a job is queued, alerts are infrequent
+              maxRunners: 6
+              region: aws
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              storageClass: ${storageClass}
+              clusterType: ${clusterType}
+              # The listener idles on a long poll, see pc-dae-gitops-mac-k8s-local-runners
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
+
       # Claude agent runners, one runner scale set per repository, aws-claude-<owner>-<repository>. The kind cluster's
       # are claude-<owner>-<repository>, so both clusters can run a repository's scale set, and the repository's
       # CLAUDE_AGENT_RUNNER Actions variable chooses which its agent, merge and reviewer jobs run on, e.g.
