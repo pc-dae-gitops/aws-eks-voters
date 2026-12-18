@@ -29,6 +29,10 @@
 #    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
 #    chart's default requests, 500m and 1Gi, reserved so much of the EKS cluster's CPU that its CD runners couldn't be
 #    scheduled. When rendered, the listener container has those requests, and requests no more than 100m CPU.
+#  - On a cluster that isn't kind, every arc-runners chart release with runner.buildkit.enabled sets
+#    runner.buildkit.resources.limits.cpu, no more than 2 CPUs: the chart's default, 4, is a whole t3.xlarge node, and a
+#    CD build held its node at 100% CPU, starving the pods beside it. When rendered, the buildkit container's CPU limit is
+#    no more than 2 CPUs.
 #  - On a cluster that isn't kind, every pc-dae/observability loki chart release, chart ./loki/loki, in mode distributed
 #    sets scaling.distributed.<component>.resources' CPU and memory requests for each of its components, ingester,
 #    distributor, querier, queryFrontend, queryScheduler, indexGateway, compactor, patternIngester and gateway: the
@@ -57,7 +61,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.9
+# Version: 1.10
 
 set -euo pipefail
 
@@ -68,6 +72,7 @@ CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Gro
 MAC_K8S_REPO="${MAC_K8S_REPO:-https://github.com/pc-dae-gitops/mac-k8s.git}"
 MAC_K8S_REF="${MAC_K8S_REF:-main}"
 LISTENER_MAX_CPU_MILLICORES=100
+BUILDKIT_MAX_CPU_MILLICORES=2000
 LOKI_CHART="./loki/loki"
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
     gateway)
@@ -265,6 +270,29 @@ function listener() {
             (.values.listener.resources.requests.memory // "" | tostring)] | @tsv' "${apps}")
 }
 
+# buildkit_limits <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the arc-runners chart releases with
+# runner.buildkit.enabled that don't set runner.buildkit.resources.limits.cpu, or set more than
+# BUILDKIT_MAX_CPU_MILLICORES. The chart's default, 4 CPUs, let one image build fill an EKS node
+function buildkit_limits() {
+    local apps="$1" kind release cpu m
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" != "true" ]] || return 0
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release cpu; do
+        [[ -n "${release}" ]] || continue
+        m="$(millicores "${cpu}")"
+        if [[ -z "${m}" || "${m}" -gt "${BUILDKIT_MAX_CPU_MILLICORES}" ]]; then
+            fail "${apps}: ${release} has BuildKit with a CPU limit of ${cpu:-none, the chart default 4}, set" \
+                "runner.buildkit.resources.limits.cpu to no more than ${BUILDKIT_MAX_CPU_MILLICORES}m, so one build" \
+                "can't fill a node"
+        fi
+    done < <(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
+        select(.values.runner.buildkit.enabled == true) |
+        [$app.name + ", release " + .name, (.values.runner.buildkit.resources.limits.cpu // "" | tostring)] | @tsv' \
+        "${apps}")
+}
+
 # loki_requests <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the distributed loki chart releases
 # that don't set every component's scaling.distributed.<component>.resources' CPU and memory requests. Without them the
 # pods are BestEffort, and get almost no CPU when a runner fills their node
@@ -423,6 +451,18 @@ function release() {
         [[ -n "${listener_cpu}" && "${listener_cpu}" -le "${LISTENER_MAX_CPU_MILLICORES}" ]] ||
             fail "${apps}: ${app}, release ${name}: the listener container requests $(jq -c '.cpu' <<<"${got}") CPU," \
                 "none or more than ${LISTENER_MAX_CPU_MILLICORES}m"
+    fi
+
+    # On a cluster that isn't kind, a release with BuildKit limits its container to BUILDKIT_MAX_CPU_MILLICORES
+    if [[ "$(yq -r '.runner.buildkit.enabled // false' "${dir}/values.yaml")" == "true" &&
+        "$(yq -r '.data.kindCluster // "false"' "${cluster_config}")" != "true" ]]; then
+        local buildkit_cpu
+        buildkit_cpu="$(yq -r '[.spec.initContainers // [] | .[] | select(.name == "buildkit") |
+            .resources.limits.cpu // ""] | .[0] // ""' "${dir}/pod.yaml")"
+        buildkit_cpu="$(millicores "${buildkit_cpu}")"
+        [[ -n "${buildkit_cpu}" && "${buildkit_cpu}" -le "${BUILDKIT_MAX_CPU_MILLICORES}" ]] ||
+            fail "${apps}: ${app}, release ${name}: the buildkit container has no CPU limit, or more than" \
+                "${BUILDKIT_MAX_CPU_MILLICORES}m"
     fi
 
     # A release with the cache has its hostPath volume, the init container that gives it to the runner's user, and the
@@ -638,6 +678,7 @@ for apps in "${apps_files[@]}"; do
         cache "${apps}" "${cluster_config}"
         target_reader "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
+        buildkit_limits "${apps}" "${cluster_config}"
         loki_requests "${apps}" "${cluster_config}"
         loki_limits "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then

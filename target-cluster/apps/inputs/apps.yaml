@@ -857,8 +857,14 @@ spec:
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                # BuildKit runs the image builds. The chart's 4 CPU limit, for kind on a Mac, is a whole t3.xlarge node,
+                # so one build filled its node for 20 minutes, starving the pods beside it and firing KubeNodeCPUHigh.
+                # 2 CPUs leaves half the node for the rest
                 buildkit:
                   enabled: true
+                  resources:
+                    limits:
+                      cpu: "2"
 
       - name: cd-pc-dae-voters-voters
         namespace: cd-pc-dae-voters-voters
@@ -898,8 +904,14 @@ spec:
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                # BuildKit runs the image builds. The chart's 4 CPU limit, for kind on a Mac, is a whole t3.xlarge node,
+                # so one build filled its node for 20 minutes, starving the pods beside it and firing KubeNodeCPUHigh.
+                # 2 CPUs leaves half the node for the rest
                 buildkit:
                   enabled: true
+                  resources:
+                    limits:
+                      cpu: "2"
 
       - name: cd-pc-dae-gitops-mac-k8s
         namespace: cd-pc-dae-gitops-mac-k8s
@@ -939,8 +951,14 @@ spec:
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                # BuildKit runs the image builds. The chart's 4 CPU limit, for kind on a Mac, is a whole t3.xlarge node,
+                # so one build filled its node for 20 minutes, starving the pods beside it and firing KubeNodeCPUHigh.
+                # 2 CPUs leaves half the node for the rest
                 buildkit:
                   enabled: true
+                  resources:
+                    limits:
+                      cpu: "2"
 
       - name: consul
         namespace: consul
