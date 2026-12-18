@@ -29,6 +29,11 @@
 #    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
 #    chart's default requests, 500m and 1Gi, reserved so much of the EKS cluster's CPU that its CD runners couldn't be
 #    scheduled. When rendered, the listener container has those requests, and requests no more than 100m CPU.
+#  - On a cluster that isn't kind, every arc-runners chart release sets runner.env.printLogToStdout "0" or "false": the
+#    chart's default, "1", prints the runner's diagnostic log to stdout, about 20,000 lines a job, which Loki ingests, and
+#    Loki takes its INFO lines that contain "error" as errors, so every job longer than about 5 minutes fired
+#    KubePodLogErrors for its runner pod. When rendered, the runner container's ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT is
+#    that value.
 #  - On a cluster that isn't kind, every arc-runners chart release with runner.buildkit.enabled sets
 #    runner.buildkit.resources.limits.cpu, no more than 2 CPUs: the chart's default, 4, is a whole t3.xlarge node, and a
 #    CD build held its node at 100% CPU, starving the pods beside it. When rendered, the buildkit container's CPU limit is
@@ -63,7 +68,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.10
+# Version: 1.11
 
 set -euo pipefail
 
@@ -272,6 +277,24 @@ function listener() {
         .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
         [$app.name + ", release " + .name, (.values.listener.resources.requests.cpu // "" | tostring),
             (.values.listener.resources.requests.memory // "" | tostring)] | @tsv' "${apps}")
+}
+
+# stdout_log <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the arc-runners chart releases that don't
+# set runner.env.printLogToStdout "0" or "false". The chart's default prints the runner's diagnostic log to stdout, and
+# Loki counts its INFO lines that contain "error" as errors, firing KubePodLogErrors for every long job's runner pod
+function stdout_log() {
+    local apps="$1" kind release
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" != "true" ]] || return 0
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while read -r release; do
+        [[ -n "${release}" ]] || continue
+        fail "${apps}: ${release} doesn't set runner.env.printLogToStdout \"0\", the chart's default prints the" \
+            "runner's diagnostic log to stdout, which Loki counts the INFO lines that contain \"error\" of as errors"
+    done < <(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
+        (.values.runner.env.printLogToStdout | tostring) as $value | select($value != "0" and $value != "false") |
+        $app.name + ", release " + .name' "${apps}")
 }
 
 # buildkit_limits <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the arc-runners chart releases with
@@ -499,6 +522,16 @@ function release() {
                 "none or more than ${LISTENER_MAX_CPU_MILLICORES}m"
     fi
 
+    # On a cluster that isn't kind, the runner container doesn't print the runner's diagnostic log to stdout
+    if [[ "$(yq -r '.data.kindCluster // "false"' "${cluster_config}")" != "true" ]]; then
+        local stdout_log
+        stdout_log="$(yq -r '[.spec.containers[] | select(.name == "runner") | .env // [] | .[] |
+            select(.name == "ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT") | .value // ""] | .[0] // ""' "${dir}/pod.yaml")"
+        [[ "${stdout_log}" == "0" || "${stdout_log}" == "false" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container's ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT is" \
+                "\"${stdout_log}\", not \"0\" or \"false\""
+    fi
+
     # On a cluster that isn't kind, a release with BuildKit limits its container to BUILDKIT_MAX_CPU_MILLICORES
     if [[ "$(yq -r '.runner.buildkit.enabled // false' "${dir}/values.yaml")" == "true" &&
         "$(yq -r '.data.kindCluster // "false"' "${cluster_config}")" != "true" ]]; then
@@ -724,6 +757,7 @@ for apps in "${apps_files[@]}"; do
         cache "${apps}" "${cluster_config}"
         target_reader "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
+        stdout_log "${apps}" "${cluster_config}"
         buildkit_limits "${apps}" "${cluster_config}"
         loki_requests "${apps}" "${cluster_config}"
         loki_limits "${apps}" "${cluster_config}"
