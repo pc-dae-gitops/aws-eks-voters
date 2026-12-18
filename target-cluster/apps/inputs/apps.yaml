@@ -203,8 +203,9 @@ spec:
                     resources: {requests: {cpu: 50m, memory: 128Mi}}
                   # Mines patterns from every log line the distributors tee to it, in bursts of up to about 1 CPU,
                   # and holds 3 hours of patterns, about 2.5Gi. At 50m CPU it starved when a runner shared its node,
-                  # the distributors' pushes to it timed out after 5s and they logged an error for each, which fired
-                  # KubePodLogErrors, see issue #105. bin/ci-apps.sh checks it requests at least 250m and 2Gi
+                  # the distributors' pushes to it timed out, after pattern_ingester.connection_timeout, and they
+                  # logged an error for each, which fired KubePodLogErrors, see issues #104 and #105. bin/ci-apps.sh
+                  # checks it requests at least 250m and 2Gi
                   patternIngester:
                     resources: {requests: {cpu: 250m, memory: 3Gi}}
                   gateway:
