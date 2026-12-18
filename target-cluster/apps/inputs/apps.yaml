@@ -223,6 +223,16 @@ spec:
                   limits_config:
                     ingestion_rate_mb: 16
                     ingestion_burst_size_mb: 32
+                  # How long the distributors wait for the pattern ingester to take a batch of logs, Loki's default
+                  # is 2s, its connection_timeout, and the client's 5s within it. The distributors send them in the
+                  # background, so waiting longer doesn't slow writes, but a push that took over 2s, as a batch of 5000
+                  # lines to a pattern ingester on a busy node does, up to 10s, logged an error, which fired
+                  # KubePodLogErrors, see issue #104.
+                  # bin/ci-apps.sh checks a distributed Loki on a cluster that isn't kind raises it
+                  pattern_ingester:
+                    connection_timeout: 15s
+                    client_config:
+                      remote_timeout: 15s
                 ingress:
                   enabled: true  # Routed to the loki-gateway in distributed mode
                   ingressClassName: ${ingressClassName}

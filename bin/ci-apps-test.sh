@@ -9,14 +9,15 @@
 # cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a runner set on a cluster that isn't
 # kind that prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a distributed Loki on a
 # cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
-# CPU or 2Gi, or without ingestion limits above Loki's defaults, a cluster-config
+# CPU or 2Gi, without ingestion limits above Loki's defaults or, unless it disables the pattern ingester, without
+# pattern ingester timeouts above Loki's defaults, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.11
+# Version: 1.12
 
 set -euo pipefail
 
@@ -268,8 +269,13 @@ LOKI_LIMITS_YAML='              loki:
                   limits_config:
                     ingestion_rate_mb: 16
                     ingestion_burst_size_mb: 32'
+LOKI_PATTERN_YAML='                  pattern_ingester:
+                    connection_timeout: 15s
+                    client_config:
+                      remote_timeout: 15s'
 LOKI_SCALING+="
-${LOKI_LIMITS_YAML}"
+${LOKI_LIMITS_YAML}
+${LOKI_PATTERN_YAML}"
 expect pass "a distributed Loki with every component's requests on a cluster that isn't kind" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app distributed "${LOKI_SCALING}" | cluster eks-loki "" false)"
 expect fail "a distributed Loki without requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
@@ -295,7 +301,8 @@ expect pass "a distributed Loki with the pattern ingester's requests as 0.5 CPU 
         cluster eks-loki-pattern-units "" false)"
 expect fail "a distributed Loki without ingestion limits on a cluster that isn't kind" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(loki_app distributed "${LOKI_SCALING%%"${LOKI_LIMITS_YAML}"}" | cluster eks-loki-no-limits "" false)"
+    "$(loki_app distributed "$(sed '/limits_config:/,/ingestion_burst_size_mb/d' <<<"${LOKI_SCALING}")" |
+        cluster eks-loki-no-limits "" false)"
 expect fail "a distributed Loki with Loki's default ingestion rate on a cluster that isn't kind" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app distributed "${LOKI_SCALING/ingestion_rate_mb: 16/ingestion_rate_mb: 4}" |
@@ -304,6 +311,26 @@ expect fail "a distributed Loki without an ingestion burst on a cluster that isn
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app distributed "$(sed '/ingestion_burst_size_mb/d' <<<"${LOKI_SCALING}")" |
         cluster eks-loki-no-burst "" false)"
+expect fail "a distributed Loki without pattern ingester timeouts on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING%%"${LOKI_PATTERN_YAML}"}" | cluster eks-loki-no-pattern-timeouts "" false)"
+expect fail "a distributed Loki with Loki's default pattern ingester connection timeout on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING/connection_timeout: 15s/connection_timeout: 2s}" |
+        cluster eks-loki-default-pattern-timeout "" false)"
+expect fail "a distributed Loki with a pattern ingester client timeout that isn't a duration on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING/remote_timeout: 15s/remote_timeout: 15}" |
+        cluster eks-loki-bad-pattern-client-timeout "" false)"
+expect pass "a distributed Loki with a pattern ingester timeout in minutes on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING/connection_timeout: 15s/connection_timeout: 1m}" |
+        cluster eks-loki-pattern-timeout-minutes "" false)"
+expect pass "a distributed Loki that disables the pattern ingester, without its timeouts, on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "${LOKI_SCALING%%"${LOKI_PATTERN_YAML}"}
+                  pattern_ingester:
+                    enabled: false" | cluster eks-loki-no-pattern-ingester "" false)"
 expect pass "a kind cluster's distributed Loki without requests" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app distributed | cluster kind-loki)"
 expect pass "a monolithic Loki without component requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
