@@ -419,6 +419,14 @@ spec:
           - name: arc-controller
             chart: ./local-cluster/apps/arc-runners-controller/chart
 
+      # The arc-runners chart prints each runner's diagnostic log, Runner.Listener's and Runner.Worker's _diag logs, to
+      # stdout by default, runner.env.printLogToStdout "1", about 20,000 lines a job, which the OTel collectors ship to
+      # Loki. Loki detects the level of a line with no level field from its words, so the many INFO lines that contain
+      # "error", e.g. "Register action command extension for command error" and "errorMessages": [], count as errors,
+      # and any job longer than about 5 minutes fired KubePodLogErrors for its runner pod, #118. So every runner set
+      # here sets printLogToStdout "0". The runner still prints its status, e.g. Running job and Job completed, and the
+      # jobs' logs are in GitHub Actions
+
       - name: pc-dae-observability-local-runners
         namespace: arc-pc-dae-observability-runners
         source:
@@ -444,6 +452,10 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+              runner:
+                env:
+                  printLogToStdout: "0"
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
               # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
               listener:
@@ -477,6 +489,10 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+              runner:
+                env:
+                  printLogToStdout: "0"
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
               # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
               listener:
@@ -510,6 +526,10 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+              runner:
+                env:
+                  printLogToStdout: "0"
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
               # 5 CPUs for the 10 listeners, so the CD runners couldn't be scheduled. Its limits stay the chart's
               listener:
@@ -548,6 +568,10 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+              runner:
+                env:
+                  printLogToStdout: "0"
               # The listener idles on a long poll, see pc-dae-gitops-mac-k8s-local-runners
               listener:
                 resources:
@@ -599,6 +623,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
@@ -662,6 +689,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
@@ -725,6 +755,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
@@ -788,6 +821,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
@@ -860,6 +896,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 envFromSecrets:
                   - dockerhub-credentials
                 # BuildKit runs the image builds. The chart's 4 CPU limit, for kind on a Mac, is a whole t3.xlarge node,
@@ -907,6 +946,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 envFromSecrets:
                   - dockerhub-credentials
                 # BuildKit runs the image builds. The chart's 4 CPU limit, for kind on a Mac, is a whole t3.xlarge node,
@@ -954,6 +996,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 envFromSecrets:
                   - dockerhub-credentials
                 # BuildKit runs the image builds. The chart's 4 CPU limit, for kind on a Mac, is a whole t3.xlarge node,

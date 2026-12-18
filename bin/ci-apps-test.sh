@@ -6,7 +6,8 @@
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
 # cluster that isn't kind without listener requests or with a listener CPU request over 100m, a BuildKit runner set on a
-# cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a distributed Loki on a
+# cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a runner set on a cluster that isn't
+# kind that prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a distributed Loki on a
 # cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
 # CPU or 2Gi, or without ingestion limits above Loki's defaults, a cluster-config
 # registry that isn't a host, a variable with no
@@ -15,7 +16,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.10
+# Version: 1.11
 
 set -euo pipefail
 
@@ -139,17 +140,38 @@ expect pass "a kind cluster's runner set with runner.cache.enabled" "${ROOT_DIR}
     "$(app example "${CACHE}" | cluster cache)"
 expect fail "a cd-* app with runner.cache.enabled" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app cd-example "${CACHE}" | cluster cd-cache)"
-# A cluster that isn't kind's runner sets must set small listener requests
+# A cluster that isn't kind's runner sets must set small listener requests, and not print the runner's diagnostic log
+# to stdout
 LISTENER='              listener:
                 resources:
                   requests:
                     cpu: 25m
                     memory: 64Mi'
+NO_STDOUT_LOG='                env:
+                  printLogToStdout: "0"'
+EKS_RUNNER="${LISTENER}
+              runner:
+${NO_STDOUT_LOG}"
 expect fail "a runner set with runner.cache.enabled on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app example "${LISTENER}
 ${CACHE}" | cluster eks-cache "" false)"
 expect pass "a runner set without the cache on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app example "${LISTENER}" | cluster eks-no-cache "" false)"
+    "$(app example "${EKS_RUNNER}" | cluster eks-no-cache "" false)"
+
+expect pass "a kind cluster's runner set that prints its diagnostic log to stdout" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app example "" | cluster kind-stdout-log)"
+expect fail "a runner set without runner.env.printLogToStdout on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(app example "${LISTENER}" | cluster eks-stdout-log "" false)"
+for value in '"0"' 0 false '"false"'; do
+    expect pass "a runner set with runner.env.printLogToStdout ${value} on a cluster that isn't kind" \
+        "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app example "${EKS_RUNNER/\"0\"/${value}}" | cluster "eks-stdout-log-${value//\"/q}" "" false)"
+done
+for value in '"1"' 1 true '""'; do
+    expect fail "a runner set with runner.env.printLogToStdout ${value} on a cluster that isn't kind" \
+        "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app example "${EKS_RUNNER/\"0\"/${value}}" | cluster "eks-stdout-log-${value//\"/q}" "" false)"
+done
 
 expect pass "a kind cluster's runner set without listener requests" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app example "" | cluster kind-no-listener)"
@@ -161,7 +183,7 @@ expect fail "a runner set without a listener memory request on a cluster that is
 for cpu in 0.1 100m 1m; do
     expect pass "a runner set with a ${cpu} listener CPU request on a cluster that isn't kind" \
         "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-        "$(app example "${LISTENER/cpu: 25m/cpu: ${cpu}}" | cluster "eks-listener-${cpu//./-}" "" false)"
+        "$(app example "${EKS_RUNNER/cpu: 25m/cpu: ${cpu}}" | cluster "eks-listener-${cpu//./-}" "" false)"
 done
 for cpu in 500m 101m 0.5 1 '"1"' 1Ki; do
     expect fail "a runner set with a ${cpu} listener CPU request on a cluster that isn't kind" \
@@ -174,7 +196,8 @@ BUILDKIT_LIMIT="${LISTENER}
 ${BUILDKIT}
                   resources:
                     limits:
-                      cpu: \"2\""
+                      cpu: \"2\"
+${NO_STDOUT_LOG}"
 expect pass "a kind cluster's cd-* app with BuildKit and no BuildKit CPU limit" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app cd-example "${BUILDKIT}" | cluster kind-buildkit-no-limit)"
 expect fail "a cd-* app with BuildKit and no BuildKit CPU limit on a cluster that isn't kind" \
