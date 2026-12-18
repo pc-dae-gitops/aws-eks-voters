@@ -20,5 +20,5 @@ data:
   # The ingress domain's private hosted zone, associate an application's VPC with it, using
   # aws_route53_zone_association, so the ingress host names resolve to the load balancer's private IP addresses in it.
   # The VPC must be peered with the EKS cluster's, setup.sh allows peered VPCs to reach the load balancer
-  ingress_private_zone_id: "Z038765136SQ4DM8YBL2D"
-  ingress_domain: "52.209.211.230.sslip.io"
+  ingress_private_zone_id: "Z08446781NPHLSEST8WYY"
+  ingress_domain: "34.250.221.225.sslip.io"
