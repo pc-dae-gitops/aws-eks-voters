@@ -29,6 +29,12 @@
 #    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
 #    chart's default requests, 500m and 1Gi, reserved so much of the EKS cluster's CPU that its CD runners couldn't be
 #    scheduled. When rendered, the listener container has those requests, and requests no more than 100m CPU.
+#  - On a cluster that isn't kind, every pc-dae/observability loki chart release, chart ./loki/loki, in mode distributed
+#    sets scaling.distributed.<component>.resources' CPU and memory requests for each of its components, ingester,
+#    distributor, querier, queryFrontend, queryScheduler, indexGateway, compactor, patternIngester and gateway: the
+#    chart's are none, and the BestEffort pods got almost no CPU when a runner filled their node, so the ingesters
+#    missed the distributors' stream rate requests. When rendered, each component's workload, labelled
+#    app.kubernetes.io/component=<component in kebab case>, has those requests in its first container.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -47,7 +53,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.7
+# Version: 1.8
 
 set -euo pipefail
 
@@ -58,6 +64,9 @@ CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Gro
 MAC_K8S_REPO="${MAC_K8S_REPO:-https://github.com/pc-dae-gitops/mac-k8s.git}"
 MAC_K8S_REF="${MAC_K8S_REF:-main}"
 LISTENER_MAX_CPU_MILLICORES=100
+LOKI_CHART="./loki/loki"
+LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
+    gateway)
 
 render=true
 if [[ "${1:-}" == "--policy-only" ]]; then
@@ -248,6 +257,30 @@ function listener() {
         .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
         [$app.name + ", release " + .name, (.values.listener.resources.requests.cpu // "" | tostring),
             (.values.listener.resources.requests.memory // "" | tostring)] | @tsv' "${apps}")
+}
+
+# loki_requests <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the distributed loki chart releases
+# that don't set every component's scaling.distributed.<component>.resources' CPU and memory requests. Without them the
+# pods are BestEffort, and get almost no CPU when a runner fills their node
+function loki_requests() {
+    local apps="$1" kind release component cpu memory
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" != "true" ]] || return 0
+    for component in "${LOKI_COMPONENTS[@]}"; do
+        # shellcheck disable=SC2016 # $app is a yq variable
+        while IFS=$'\t' read -r release cpu memory; do
+            [[ -n "${release}" ]] || continue
+            if [[ -z "${cpu}" || -z "${memory}" ]]; then
+                fail "${apps}: ${release} doesn't set scaling.distributed.${component}.resources.requests' cpu and" \
+                    "memory, the chart's are none, so its pods are BestEffort and starve on a busy node"
+            fi
+        done < <(CHART="${LOKI_CHART}" COMPONENT="${component}" yq -r '
+            .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+            select(.chart == strenv(CHART) and .values.mode == "distributed") |
+            .values.scaling.distributed[strenv(COMPONENT)].resources.requests as $r |
+            [$app.name + ", release " + .name, ($r.cpu // "" | tostring), ($r.memory // "" | tostring)] | @tsv' \
+            "${apps}")
+    done
 }
 
 # registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
@@ -513,6 +546,30 @@ function source_release() {
         fi
         kubeconform_check -ignore-missing-schemas "${dir}/hr-${hr}-upstream.yaml" ||
             fail "${apps}: ${app}, release ${name}: ${upstream}'s resources"
+        if [[ "${chart}" == "${LOKI_CHART}" && "${upstream}" == "loki" ]]; then
+            loki_rendered_requests "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
+                "${apps}: ${app}, release ${name}"
+        fi
+    done
+}
+
+# loki_rendered_requests <values.yaml> <rendered loki chart> <description>: in distributed mode, each component's
+# workload, labelled app.kubernetes.io/component=<component in kebab case>, has the requests its
+# scaling.distributed.<component>.resources set, in its first container
+function loki_rendered_requests() {
+    local component label want got
+    [[ "$(yq -r '.mode // ""' "$1")" == "distributed" ]] || return 0
+    for component in "${LOKI_COMPONENTS[@]}"; do
+        want="$(COMPONENT="${component}" yq -o json -I 0 \
+            '.scaling.distributed[strenv(COMPONENT)].resources.requests // {}' "$1")"
+        [[ "${want}" != "{}" ]] || continue
+        label="$(sed -E 's/([A-Z])/-\L\1/g' <<<"${component}")"
+        got="$(LABEL="${label}" yq ea -o json -I 0 '[select((.kind == "Deployment" or .kind == "StatefulSet") and
+            .metadata.labels["app.kubernetes.io/component"] == strenv(LABEL)) |
+            .spec.template.spec.containers[0].resources.requests] | .[0] // "none"' "$2")"
+        [[ "$(jq -S -c . <<<"${got}")" == "$(jq -S -c . <<<"${want}")" ]] ||
+            fail "$3: the ${label} workload's requests ${got} aren't" \
+                "scaling.distributed.${component}.resources.requests ${want}"
     done
 }
 
@@ -533,6 +590,7 @@ for apps in "${apps_files[@]}"; do
         cache "${apps}" "${cluster_config}"
         target_reader "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
+        loki_requests "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue

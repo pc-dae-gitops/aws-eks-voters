@@ -5,14 +5,15 @@
 # kind cluster's local registry, a Claude agent runner set without runner.resources' requests and limits, a voters app
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
-# cluster that isn't kind without listener requests or with a listener CPU request over 100m, a cluster-config
+# cluster that isn't kind without listener requests or with a listener CPU request over 100m, a distributed Loki on a
+# cluster that isn't kind without every component's CPU and memory requests, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.7
+# Version: 1.8
 
 set -euo pipefail
 
@@ -176,6 +177,57 @@ expect fail "a non-Claude runner set with targetReader" "${ROOT_DIR}/bin/ci-apps
 expect fail "a Claude agent runner set with targetReader on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app claude-example "${LISTENER}
 ${TARGET_READER}" | cluster eks-target-reader "" false)"
+
+# loki_app <mode> [<scaling YAML, indented for the release's values>]: a pc-dae/observability loki app
+function loki_app() {
+    cat <<APP
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: loki
+        namespace: loki
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+        releases:
+          - name: loki
+            chart: ./loki/loki
+            values:
+              mode: $1
+${2:-}
+APP
+}
+LOKI_SCALING='              scaling:
+                distributed:'
+for component in ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester \
+    gateway; do
+    LOKI_SCALING+="
+                  ${component}:
+                    resources: {requests: {cpu: 50m, memory: 64Mi}}"
+done
+expect pass "a distributed Loki with every component's requests on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app distributed "${LOKI_SCALING}" | cluster eks-loki "" false)"
+expect fail "a distributed Loki without requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app distributed | cluster eks-loki-none "" false)"
+expect fail "a distributed Loki without the ingesters' requests on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "$(sed '/ingester:$/,+1d' <<<"${LOKI_SCALING}")" | cluster eks-loki-no-ingester "" false)"
+expect fail "a distributed Loki without the gateway's memory request on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed "$(sed '/gateway:$/{n;s/, memory: 64Mi//}' <<<"${LOKI_SCALING}")" |
+        cluster eks-loki-no-gateway-memory "" false)"
+expect pass "a kind cluster's distributed Loki without requests" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed | cluster kind-loki)"
+expect pass "a monolithic Loki without component requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app monolithic | cluster eks-loki-monolithic "" false)"
 
 # voters_app [<config YAML, indented for an app's config>]: a pc-dae-voters/voters app
 function voters_app() {

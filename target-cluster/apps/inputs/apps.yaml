@@ -179,6 +179,32 @@ spec:
             values:
               # Loki microservices behind the loki-gateway, with bundled MinIO object storage
               mode: distributed
+              # CPU and memory requests for each component, the chart's are none, so its pods were BestEffort: when a
+              # CI or CD runner, which may burst to 4 CPUs, a whole t3.xlarge, filled a node, they got almost no CPU,
+              # the ingesters missed the distributors' stream rate requests, which time out after 500ms, and the
+              # distributors logged errors, see issue #71. Requests give them a share of a busy node's CPU. No limits,
+              # so they can still burst and aren't throttled or OOM killed. About 1.4 CPUs and 3.2Gi in all, the node
+              # group has no autoscaler. bin/ci-apps.sh checks every component sets them on a cluster that isn't kind
+              scaling:
+                distributed:
+                  ingester:
+                    resources: {requests: {cpu: 200m, memory: 512Mi}}
+                  distributor:
+                    resources: {requests: {cpu: 100m, memory: 128Mi}}
+                  querier:
+                    resources: {requests: {cpu: 100m, memory: 256Mi}}
+                  queryFrontend:
+                    resources: {requests: {cpu: 50m, memory: 128Mi}}
+                  queryScheduler:
+                    resources: {requests: {cpu: 25m, memory: 64Mi}}
+                  indexGateway:
+                    resources: {requests: {cpu: 50m, memory: 128Mi}}
+                  compactor:
+                    resources: {requests: {cpu: 50m, memory: 128Mi}}
+                  patternIngester:
+                    resources: {requests: {cpu: 50m, memory: 128Mi}}
+                  gateway:
+                    resources: {requests: {cpu: 25m, memory: 32Mi}}
               upstream:
                 loki:
                   timeout: 15m  # The distributed install takes longer than the default 5m, a timeout reinstalls it
