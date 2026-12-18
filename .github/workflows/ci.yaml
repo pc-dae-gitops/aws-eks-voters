@@ -1,7 +1,10 @@
 # CI: runs the checks for what a change touches, see bin/ci-changes.sh, on pull requests and pushes to main.
 # Its jobs run on the repository's runner scale set, pc-dae-gitops-aws-eks-voters-runners, the
 # pc-dae-gitops-aws-eks-voters-local-runners app in local-cluster/apps/inputs/apps.yaml, which has no credentials:
-# they run the change's own code.
+# they run the change's own code. The RUNNER_PREFIX Actions variable, the repository's or else the organisation's,
+# picks the cluster, as for the Claude agent's and the alerts workflow's jobs: unset or local, the kind cluster's scale
+# set, otherwise <prefix>-<scale set>, e.g. aws-pc-dae-gitops-aws-eks-voters-runners, the EKS cluster's, in
+# target-cluster/apps/inputs/apps.yaml. bin/ci-runs-on-test.sh checks every job's runs-on does this.
 name: CI
 
 on:
@@ -19,7 +22,7 @@ concurrency:
 
 jobs:
   changes:
-    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    runs-on: ${{ format('{0}pc-dae-gitops-aws-eks-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     outputs:
       yaml: ${{ steps.changes.outputs.yaml }}
       apps: ${{ steps.changes.outputs.apps }}
@@ -38,7 +41,7 @@ jobs:
   yaml:
     needs: changes
     if: needs.changes.outputs.yaml == 'true'
-    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    runs-on: ${{ format('{0}pc-dae-gitops-aws-eks-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci-yaml.sh
@@ -46,7 +49,7 @@ jobs:
   apps:
     needs: changes
     if: needs.changes.outputs.apps == 'true'
-    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    runs-on: ${{ format('{0}pc-dae-gitops-aws-eks-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci-apps.sh
@@ -63,17 +66,19 @@ jobs:
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
-    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    runs-on: ${{ format('{0}pc-dae-gitops-aws-eks-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci-tools.sh actionlint shellcheck
       - name: actionlint
         run: PATH="${HOME}/.local/bin:${PATH}" actionlint
+      - name: Every job's runs-on follows RUNNER_PREFIX
+        run: bin/ci-runs-on-test.sh
 
   markdown:
     needs: changes
     if: needs.changes.outputs.markdown == 'true'
-    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    runs-on: ${{ format('{0}pc-dae-gitops-aws-eks-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci-tools.sh markdownlint-cli2
@@ -83,7 +88,7 @@ jobs:
   ci-scripts:
     needs: changes
     if: needs.changes.outputs.ci_scripts == 'true'
-    runs-on: pc-dae-gitops-aws-eks-voters-runners
+    runs-on: ${{ format('{0}pc-dae-gitops-aws-eks-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci-tools.sh shellcheck
