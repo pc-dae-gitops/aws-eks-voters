@@ -2,7 +2,7 @@
 
 # Tests bin/ci-changes.sh on commits in a scratch git repository, checking its output for each kind of change.
 # Usage: bin/ci-changes-test.sh
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -70,6 +70,19 @@ expect "${base}" "${head}" "$(outputs true true false false false)"
 base="${head}"
 head="$(commit target-cluster/flux/cluster-config.yaml)"
 expect "${base}" "${head}" "$(outputs true true false false false)"
+
+# The kind cluster's configuration, which the apps job's bin/ci-kind-config.sh and bin/ci-local-memory.sh check
+base="${head}"
+head="$(commit resources/kind.yaml)"
+expect "${base}" "${head}" "$(outputs true true false false false)"
+
+base="${head}"
+head="$(commit resources/kind-extras/example.sh)"
+expect "${base}" "${head}" "$(outputs false true false false false)"
+
+base="${head}"
+head="$(commit .envrc)"
+expect "${base}" "${head}" "$(outputs false true false false false)"
 
 # YAML outside the cluster folders isn't the Flux configuration
 base="${head}"
