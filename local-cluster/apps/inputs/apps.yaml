@@ -47,189 +47,236 @@ spec:
       # victoria-metrics, loki and grafana READMEs. Their endpoints and Grafana's data source URLs are the charts'
       # defaults, the services in the victoria-metrics and loki namespaces. Grafana is at https://grafana.${dnsSuffix},
       # vmui at https://victoria-metrics.${dnsSuffix}/vmui/ and Loki's component status at https://loki.${dnsSuffix}.
-      # To send to the EKS cluster's apps instead, see the mac-k8s README's apps section
-      # - name: otel
-      #   namespace: otel
-      #   source:
-      #     sourceGitServer: github.com
-      #     sourceGitHubOrg: pc-dae
-      #     sourceGitHubRepo: observability
-      #     sourceBranch: main
-      #   config:
-      #     # Only to this cluster's VictoriaMetrics and Loki, not New Relic or Splunk
-      #     otelNewRelic: "false"
-      #     otelSplunk: "false"
-      #     otelVictoriaMetrics: "true"
-      #     otelLoki: "true"
-      #     # kind-cluster.sh's metrics extra exposes kube-controller-manager and kube-scheduler's metrics
-      #     otelControlPlaneComponents: "true"
-      #   # No secrets, the collectors only use the newrelic-key and splunk-hec-token secrets when those targets are on.
-      #   # Add them, with licenseKey: ${NEWRELIC_LICENSE_KEY} and hecToken: ${SPLUNK_HEC_TOKEN}, to turn them on
-      #   releases:
-      #     - name: otel-node
-      #       # The collectors are replaced one at a time, which takes longer than the default 5m on kind
-      #       timeout: 15m
-      #       chart: ./otel/node/collector
-      #       values:
-      #         otelNamespace: ${nameSpace}
-      #         clusterType: ${clusterType}
-      #         clusterName: ${clusterName}${suffix:=}
-      #         hostSuffix: ${suffix:=}
-      #         targets:
-      #           newrelic:
-      #             enabled: ${otelNewRelic:=true}
-      #           splunk:
-      #             enabled: ${otelSplunk:=true}
-      #           victoriametrics:
-      #             enabled: ${otelVictoriaMetrics:=false}
-      #           loki:
-      #             enabled: ${otelLoki:=false}
-      #     - name: otel-cluster
-      #       timeout: 15m
-      #       chart: ./otel/cluster/collector
-      #       values:
-      #         otelNamespace: ${nameSpace}
-      #         clusterType: ${clusterType}
-      #         clusterName: ${clusterName}${suffix:=}
-      #         hostSuffix: ${suffix:=}
-      #         targets:
-      #           newrelic:
-      #             enabled: ${otelNewRelic:=true}
-      #           splunk:
-      #             enabled: ${otelSplunk:=true}
-      #           # VictoriaMetrics and Loki are on this cluster, so otel-cluster scrapes their metrics for Grafana's
-      #           # VictoriaMetrics and Loki dashboards
-      #           victoriametrics:
-      #             enabled: ${otelVictoriaMetrics:=false}
-      #             inCluster: true
-      #           loki:
-      #             enabled: ${otelLoki:=false}
-      #             inCluster: true
-      #         platforms:
-      #           kubernetes:
-      #             controlPlaneComponents: ${otelControlPlaneComponents:=false}
-      #     - name: otel-gateway
-      #       timeout: 15m
-      #       chart: ./otel/gateway/collector
-      #       values:
-      #         otelNamespace: ${nameSpace}
-      #         clusterType: ${clusterType}
-      #         clusterName: ${clusterName}${suffix:=}
-      #         hostSuffix: ${suffix:=}
-      #         targets:
-      #           newrelic:
-      #             enabled: ${otelNewRelic:=true}
-      #           splunk:
-      #             enabled: ${otelSplunk:=true}
-      #           # The victoria-metrics app's VMSingle, Prometheus remote write
-      #           victoriametrics:
-      #             enabled: ${otelVictoriaMetrics:=false}
-      #             endpoint: http://vmsingle-vm.victoria-metrics.svc:8428/api/v1/write
-      #           # No mimir app on this cluster
-      #           mimir:
-      #             enabled: false
-      #           # The loki app's monolithic Loki, OTLP, the exporter adds /v1/logs
-      #           loki:
-      #             enabled: ${otelLoki:=false}
-      #             endpoint: http://loki.loki.svc:3100/otlp
+      # To send to the EKS cluster's apps instead, see the mac-k8s README's apps section.
+      # They are the observability charts' single instance modes, not the EKS cluster's Mimir, VMCluster and distributed
+      # Loki, with smaller requests and limits than the charts' defaults, so they fit on a 24GB Mac with the runners,
+      # see the Memory section of README.md
+      - name: otel
+        namespace: otel
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+        config:
+          # Only to this cluster's VictoriaMetrics and Loki, not New Relic or Splunk
+          otelNewRelic: "false"
+          otelSplunk: "false"
+          otelVictoriaMetrics: "true"
+          otelLoki: "true"
+          # kind-cluster.sh's metrics extra exposes kube-controller-manager and kube-scheduler's metrics
+          otelControlPlaneComponents: "true"
+        # No secrets, the collectors only use the newrelic-key and splunk-hec-token secrets when those targets are on.
+        # Add them, with licenseKey: ${NEWRELIC_LICENSE_KEY} and hecToken: ${SPLUNK_HEC_TOKEN}, to turn them on
+        releases:
+          - name: otel-node
+            # The collectors are replaced one at a time, which takes longer than the default 5m on kind
+            timeout: 15m
+            chart: ./otel/node/collector
+            values:
+              # The chart computes 300Mi and 1Gi, sized for its persistent queue, for a cluster's busiest node. The
+              # kind cluster has one small node, see the Memory section of README.md
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              otelNamespace: ${nameSpace}
+              clusterType: ${clusterType}
+              clusterName: ${clusterName}${suffix:=}
+              hostSuffix: ${suffix:=}
+              targets:
+                newrelic:
+                  enabled: ${otelNewRelic:=true}
+                splunk:
+                  enabled: ${otelSplunk:=true}
+                victoriametrics:
+                  enabled: ${otelVictoriaMetrics:=false}
+                loki:
+                  enabled: ${otelLoki:=false}
+          - name: otel-cluster
+            timeout: 15m
+            chart: ./otel/cluster/collector
+            values:
+              # The chart computes 525Mi and 1280Mi, see otel-node
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 256Mi
+                limits:
+                  memory: 768Mi
+              otelNamespace: ${nameSpace}
+              clusterType: ${clusterType}
+              clusterName: ${clusterName}${suffix:=}
+              hostSuffix: ${suffix:=}
+              targets:
+                newrelic:
+                  enabled: ${otelNewRelic:=true}
+                splunk:
+                  enabled: ${otelSplunk:=true}
+                # VictoriaMetrics and Loki are on this cluster, so otel-cluster scrapes their metrics for Grafana's
+                # VictoriaMetrics and Loki dashboards
+                victoriametrics:
+                  enabled: ${otelVictoriaMetrics:=false}
+                  inCluster: true
+                loki:
+                  enabled: ${otelLoki:=false}
+                  inCluster: true
+              platforms:
+                kubernetes:
+                  controlPlaneComponents: ${otelControlPlaneComponents:=false}
+              # The voters app's pods annotated prometheus.io/scrape, through the gateway to VictoriaMetrics, see the
+              # observability repository's otel README, "Apps' metrics". Needs targets.victoriametrics, otelVictoriaMetrics
+              # above
+              podAnnotationScrape:
+                enabled: true
+                namespaces: [voters]
+                interval: 30s
+          - name: otel-gateway
+            timeout: 15m
+            chart: ./otel/gateway/collector
+            values:
+              # One gateway, the chart's default is 2, and the chart computes a 1Gi limit for each, see otel-node
+              replicas: 1
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 200Mi
+                limits:
+                  memory: 768Mi
+              otelNamespace: ${nameSpace}
+              clusterType: ${clusterType}
+              clusterName: ${clusterName}${suffix:=}
+              hostSuffix: ${suffix:=}
+              targets:
+                newrelic:
+                  enabled: ${otelNewRelic:=true}
+                splunk:
+                  enabled: ${otelSplunk:=true}
+                # The victoria-metrics app's VMSingle, Prometheus remote write
+                victoriametrics:
+                  enabled: ${otelVictoriaMetrics:=false}
+                  endpoint: http://vmsingle-vm.victoria-metrics.svc:8428/api/v1/write
+                # No mimir app on this cluster
+                mimir:
+                  enabled: false
+                # The loki app's monolithic Loki, OTLP, the exporter adds /v1/logs
+                loki:
+                  enabled: ${otelLoki:=false}
+                  endpoint: http://loki.loki.svc:3100/otlp
 
-      # - name: victoria-metrics
-      #   namespace: victoria-metrics
-      #   source:
-      #     sourceGitServer: github.com
-      #     sourceGitHubOrg: pc-dae
-      #     sourceGitHubRepo: observability
-      #     sourceBranch: main
-      #   releases:
-      #     - name: victoria-metrics
-      #       chart: ./victoria-metrics/victoria-metrics
-      #       timeout: 10m
-      #       values:
-      #         # A single node VMSingle, vmsingle-vm.victoria-metrics.svc:8428, 14 days' retention on a 10Gi volume
-      #         mode: single
-      #         victoria-metrics-k8s-stack:
-      #           vmsingle:
-      #             ingress:
-      #               enabled: true
-      #               ingressClassName: ${ingressClassName}
-      #               annotations:
-      #                 cert-manager.io/cluster-issuer: local-ca-issuer
-      #               hosts:
-      #                 - victoria-metrics.${dnsSuffix}
-      #               tls:
-      #                 - secretName: victoria-metrics-tls
-      #                   hosts:
-      #                     - victoria-metrics.${dnsSuffix}
+      - name: victoria-metrics
+        namespace: victoria-metrics
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+        releases:
+          - name: victoria-metrics
+            chart: ./victoria-metrics/victoria-metrics
+            timeout: 10m
+            values:
+              # A single node VMSingle, vmsingle-vm.victoria-metrics.svc:8428, 14 days' retention on a 10Gi volume
+              mode: single
+              # The chart's are 1Gi and 2Gi, one kind cluster's metrics need less, see the Memory section of README.md
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              victoria-metrics-k8s-stack:
+                vmsingle:
+                  ingress:
+                    enabled: true
+                    ingressClassName: ${ingressClassName}
+                    annotations:
+                      cert-manager.io/cluster-issuer: local-ca-issuer
+                    hosts:
+                      - victoria-metrics.${dnsSuffix}
+                    tls:
+                      - secretName: victoria-metrics-tls
+                        hosts:
+                          - victoria-metrics.${dnsSuffix}
 
-      # - name: loki
-      #   namespace: loki
-      #   source:
-      #     sourceGitServer: github.com
-      #     sourceGitHubOrg: pc-dae
-      #     sourceGitHubRepo: observability
-      #     sourceBranch: main
-      #   releases:
-      #     - name: loki
-      #       chart: ./loki/loki
-      #       timeout: 10m
-      #       values:
-      #         # A single binary Loki, loki.loki.svc:3100, filesystem storage, 7 days' retention on a 10Gi volume
-      #         mode: monolithic
-      #         loki:
-      #           ingress:
-      #             enabled: true  # Loki has no UI, / redirects to /services which lists the state of the Loki components
-      #             ingressClassName: ${ingressClassName}
-      #             annotations:
-      #               cert-manager.io/cluster-issuer: local-ca-issuer
-      #               nginx.ingress.kubernetes.io/app-root: /services
-      #             paths:
-      #               queryFrontend:
-      #                 - /  # All components run in the single binary, route every path to it
-      #             hosts:
-      #               - loki.${dnsSuffix}
-      #             tls:
-      #               - secretName: loki-tls
-      #                 hosts:
-      #                   - loki.${dnsSuffix}
+      - name: loki
+        namespace: loki
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+        releases:
+          - name: loki
+            chart: ./loki/loki
+            timeout: 10m
+            values:
+              # A single binary Loki, loki.loki.svc:3100, filesystem storage, 7 days' retention on a 10Gi volume
+              mode: monolithic
+              loki:
+                ingress:
+                  enabled: true  # Loki has no UI, / redirects to /services which lists the state of the Loki components
+                  ingressClassName: ${ingressClassName}
+                  annotations:
+                    cert-manager.io/cluster-issuer: local-ca-issuer
+                    nginx.ingress.kubernetes.io/app-root: /services
+                  paths:
+                    queryFrontend:
+                      - /  # All components run in the single binary, route every path to it
+                  hosts:
+                    - loki.${dnsSuffix}
+                  tls:
+                    - secretName: loki-tls
+                      hosts:
+                        - loki.${dnsSuffix}
 
-      # - name: grafana
-      #   namespace: grafana
-      #   source:
-      #     sourceGitServer: github.com
-      #     sourceGitHubOrg: pc-dae
-      #     sourceGitHubRepo: observability
-      #     sourceBranch: main
-      #   secrets:
-      #     grafana-admin:  # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
-      #       admin-user: admin
-      #       admin-password: ${GRAFANA_ADMIN_PASSWORD}
-      #   releases:
-      #     - name: grafana
-      #       chart: ./grafana/grafana
-      #       values:
-      #         # The victoria-metrics app's VMSingle and the loki app's monolithic Loki
-      #         datasources:
-      #           default: victoriametrics
-      #           victoriametrics:
-      #             url: http://vmsingle-vm.victoria-metrics.svc:8428
-      #           mimir:
-      #             enabled: false
-      #           loki:
-      #             url: http://loki.loki.svc:3100
-      #         grafana:
-      #           admin:
-      #             existingSecret: grafana-admin
-      #           ingress:
-      #             enabled: true
-      #             ingressClassName: ${ingressClassName}
-      #             annotations:
-      #               cert-manager.io/cluster-issuer: local-ca-issuer
-      #             hosts:
-      #               - grafana.${dnsSuffix}
-      #             tls:
-      #               - secretName: grafana-tls
-      #                 hosts:
-      #                   - grafana.${dnsSuffix}
+      - name: grafana
+        namespace: grafana
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+        secrets:
+          grafana-admin:  # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
+            admin-user: admin
+            admin-password: ${GRAFANA_ADMIN_PASSWORD}
+        releases:
+          - name: grafana
+            chart: ./grafana/grafana
+            values:
+              # The victoria-metrics app's VMSingle and the loki app's monolithic Loki
+              datasources:
+                default: victoriametrics
+                victoriametrics:
+                  url: http://vmsingle-vm.victoria-metrics.svc:8428
+                mimir:
+                  enabled: false
+                loki:
+                  url: http://loki.loki.svc:3100
+              grafana:
+                admin:
+                  existingSecret: grafana-admin
+                # The chart's are 512Mi and 2Gi, see the Memory section of README.md
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 256Mi
+                  limits:
+                    memory: 1Gi
+                ingress:
+                  enabled: true
+                  ingressClassName: ${ingressClassName}
+                  annotations:
+                    cert-manager.io/cluster-issuer: local-ca-issuer
+                  hosts:
+                    - grafana.${dnsSuffix}
+                  tls:
+                    - secretName: grafana-tls
+                      hosts:
+                        - grafana.${dnsSuffix}
 
       - name: arc-controller
         namespace: arc-system
@@ -263,16 +310,35 @@ spec:
               githubConfigSecret: pc-dae-observability-gha
               runnerScaleSetName: pc-dae-observability-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
-              maxRunners: 6
+              # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
+              maxRunners: 3
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
                   enabled: true
+                # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
+                # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
+                # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 4Gi
 
       - name: pc-dae-voters-voters-local-runners
         namespace: arc-pc-dae-voters-voters-runners
@@ -294,16 +360,35 @@ spec:
               githubConfigSecret: pc-dae-voters-voters-gha
               runnerScaleSetName: pc-dae-voters-voters-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
-              maxRunners: 6
+              # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
+              maxRunners: 3
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
                   enabled: true
+                # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
+                # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
+                # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 4Gi
 
       - name: pc-dae-gitops-mac-k8s-local-runners
         namespace: arc-pc-dae-gitops-mac-k8s-runners
@@ -325,16 +410,35 @@ spec:
               githubConfigSecret: pc-dae-gitops-mac-k8s-gha
               runnerScaleSetName: pc-dae-gitops-mac-k8s-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
-              maxRunners: 6
+              # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
+              maxRunners: 3
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
                   enabled: true
+                # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
+                # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
+                # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 4Gi
 
       # This repository's CI, .github/workflows/ci.yaml, runs on its runner scale set. Runner image 0.4.0, for the
       # python3, npm, helm, yq and jq the CI scripts use, see bin/ci-*.sh
@@ -358,16 +462,35 @@ spec:
               githubConfigSecret: pc-dae-gitops-aws-eks-voters-gha
               runnerScaleSetName: pc-dae-gitops-aws-eks-voters-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
-              maxRunners: 6
+              # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
+              maxRunners: 3
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
                   enabled: true
+                # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
+                # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
+                # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: "4"
+                    memory: 4Gi
 
       # Claude agent runners, one runner scale set per repository, claude-<owner>-<repository>, the name the repository's
       # Claude agent workflow runs on, see the Claude agent section of pc-dae-gitops/mac-k8s's README. Only one cluster
@@ -405,6 +528,14 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -413,15 +544,16 @@ spec:
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
-                # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
+                # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
+                # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
+                # the others wait, Pending, until one finishes, see the Memory section of README.md
                 resources:
                   requests:
                     cpu: 500m
-                    memory: 1Gi
+                    memory: 2Gi
                   limits:
                     cpu: "4"
-                    memory: 8Gi
+                    memory: 6Gi
                 # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
                 # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
                 # cluster access is read-only
@@ -466,6 +598,14 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -474,15 +614,16 @@ spec:
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
-                # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
+                # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
+                # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
+                # the others wait, Pending, until one finishes, see the Memory section of README.md
                 resources:
                   requests:
                     cpu: 500m
-                    memory: 1Gi
+                    memory: 2Gi
                   limits:
                     cpu: "4"
-                    memory: 8Gi
+                    memory: 6Gi
                 # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
                 # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
                 # cluster access is read-only
@@ -527,6 +668,14 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -535,15 +684,16 @@ spec:
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
-                # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
+                # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
+                # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
+                # the others wait, Pending, until one finishes, see the Memory section of README.md
                 resources:
                   requests:
                     cpu: 500m
-                    memory: 1Gi
+                    memory: 2Gi
                   limits:
                     cpu: "4"
-                    memory: 8Gi
+                    memory: 6Gi
                 # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
                 # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
                 # cluster access is read-only
@@ -588,6 +738,14 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -596,15 +754,16 @@ spec:
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi. The requests are low enough that the
-                # four scale sets' twelve runners fit beside the other pods on the kind cluster's two worker nodes
+                # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
+                # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
+                # the others wait, Pending, until one finishes, see the Memory section of README.md
                 resources:
                   requests:
                     cpu: 500m
-                    memory: 1Gi
+                    memory: 2Gi
                   limits:
                     cpu: "4"
-                    memory: 8Gi
+                    memory: 6Gi
                 # The agent runs without permission prompts and installs what it needs with sudo, the image's, so its
                 # container allows privilege escalation and keeps the default capabilities. The pod is ephemeral, its
                 # cluster access is read-only
@@ -660,16 +819,44 @@ spec:
               githubConfigSecret: pc-dae-observability-cd-gha
               runnerScaleSetName: cd-pc-dae-observability
               minRunners: 0
-              maxRunners: 3
+              # One build at a time, a two-platform image build emulates the other platform with QEMU and fills the
+              # Mac's CPUs, the rest wait in GitHub's queue
+              maxRunners: 1
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runnerImage: paulcarltondae/arc-runner:0.7.0
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                # The runner only drives the build, BuildKit runs it. The chart's default request is 2Gi and its
+                # limit 8Gi, see the Memory section of README.md
+                resources:
+                  requests:
+                    cpu: 250m
+                    memory: 512Mi
+                  limits:
+                    cpu: "2"
+                    memory: 2Gi
                 buildkit:
                   enabled: true
+                  # The chart's default request is 1Gi and its limit 8Gi. BuildKit runs the build steps, e.g.
+                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need
+                  resources:
+                    requests:
+                      cpu: 500m
+                      memory: 2Gi
+                    limits:
+                      cpu: "4"
+                      memory: 6Gi
 
       - name: cd-pc-dae-voters-voters
         namespace: cd-pc-dae-voters-voters
@@ -694,16 +881,44 @@ spec:
               githubConfigSecret: pc-dae-voters-voters-cd-gha
               runnerScaleSetName: cd-pc-dae-voters-voters
               minRunners: 0
-              maxRunners: 3
+              # One build at a time, a two-platform image build emulates the other platform with QEMU and fills the
+              # Mac's CPUs, the rest wait in GitHub's queue
+              maxRunners: 1
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runnerImage: paulcarltondae/arc-runner:0.7.0
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                # The runner only drives the build, BuildKit runs it. The chart's default request is 2Gi and its
+                # limit 8Gi, see the Memory section of README.md
+                resources:
+                  requests:
+                    cpu: 250m
+                    memory: 512Mi
+                  limits:
+                    cpu: "2"
+                    memory: 2Gi
                 buildkit:
                   enabled: true
+                  # The chart's default request is 1Gi and its limit 8Gi. BuildKit runs the build steps, e.g.
+                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need
+                  resources:
+                    requests:
+                      cpu: 500m
+                      memory: 2Gi
+                    limits:
+                      cpu: "4"
+                      memory: 6Gi
                   # The voters images' two-platform builds, voters-api's Maven build in particular, need more than
                   # the chart's 20Gi. Remove it once pc-dae-gitops/mac-k8s#47, which makes 60Gi the default, merges
                   cacheSize: 60Gi
@@ -731,16 +946,44 @@ spec:
               githubConfigSecret: pc-dae-gitops-mac-k8s-cd-gha
               runnerScaleSetName: cd-pc-dae-gitops-mac-k8s
               minRunners: 0
-              maxRunners: 3
+              # One build at a time, a two-platform image build emulates the other platform with QEMU and fills the
+              # Mac's CPUs, the rest wait in GitHub's queue
+              maxRunners: 1
               region: local
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               runnerImage: paulcarltondae/arc-runner:0.7.0
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 envFromSecrets:
                   - dockerhub-credentials
+                # The runner only drives the build, BuildKit runs it. The chart's default request is 2Gi and its
+                # limit 8Gi, see the Memory section of README.md
+                resources:
+                  requests:
+                    cpu: 250m
+                    memory: 512Mi
+                  limits:
+                    cpu: "2"
+                    memory: 2Gi
                 buildkit:
                   enabled: true
+                  # The chart's default request is 1Gi and its limit 8Gi. BuildKit runs the build steps, e.g.
+                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need
+                  resources:
+                    requests:
+                      cpu: 500m
+                      memory: 2Gi
+                    limits:
+                      cpu: "4"
+                      memory: 6Gi
                   # The arc-runner image's two-platform build needs more than the chart's 20Gi, until mac-k8s#47,
                   # which makes 60Gi the chart's default, merges. Remove it then
                   cacheSize: 60Gi

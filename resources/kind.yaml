@@ -1,0 +1,51 @@
+# This repository's kind cluster configuration, used by setup.sh --kind instead of the mac-k8s default,
+# resources/kind.yaml in mac-k8s, which this is based on. One node, not a control plane and two workers, and it reserves
+# memory for the system, so it fits on a 24GB MacBook Air with the observability apps, voters and the runners, see the
+# Memory section of README.md. It only applies when the cluster is created: recreate it with kind-cluster.sh --delete
+# then setup.sh --kind.
+# kind's nodes are containers in Docker Desktop's VM and each reports the whole VM's memory, so with three nodes the
+# scheduler thought it had three times the memory there was, and started pods until the VM ran out. With one node it
+# sees the VM's memory once, less systemReserved, and a pod that doesn't fit stays Pending, e.g. a runner waits for
+# another to finish, rather than the VM swapping or the kernel killing containers.
+# kind leaves a single control-plane node schedulable, it only taints it when there are workers.
+# This file is passed through envsubst, setup.sh sets defaults for the variables used here:
+#   KIND_HTTP_PORT    host port mapped to the ingress controller http port, default 80
+#   KIND_HTTPS_PORT   host port mapped to the ingress controller https port, default 443
+#   KIND_LISTEN_ADDRESS host address the ingress ports are bound to, default 127.0.0.1
+#   KIND_DATA_DIR     host directory holding persistent volume data, default ${HOME}/.kind/${KIND_CLUSTER_NAME}
+# The extras in KIND_EXTRAS, .envrc, are merged into it as for the default, see kind-cluster.sh in mac-k8s.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+  # The ingress controller is scheduled on this node and binds host ports 80/443
+  labels:
+    ingress-ready: "true"
+  extraPortMappings:
+  - containerPort: 80
+    hostPort: ${KIND_HTTP_PORT}
+    listenAddress: ${KIND_LISTEN_ADDRESS}
+    protocol: TCP
+  - containerPort: 443
+    hostPort: ${KIND_HTTPS_PORT}
+    listenAddress: ${KIND_LISTEN_ADDRESS}
+    protocol: TCP
+  # Persistent volumes created by the hostpath and standard storage classes are stored on the host
+  extraMounts:
+  - hostPath: ${KIND_DATA_DIR}/storage
+    containerPath: /var/local-path-provisioner
+# The node's allocatable memory is the Docker VM's less systemReserved and the hard eviction threshold, e.g. 16GB less
+# 2.5Gi, so the scheduler only starts a pod when its request fits in that. systemReserved is for what isn't in a pod's
+# request: the node's containerd, kubelet and kernel, and the control plane's static pods, which request no memory. The
+# kubelet evicts pods, those furthest over their requests first, when the VM has less than 500Mi free. Setting
+# evictionHard replaces kind's, so its other thresholds are kind's, 0%, kind doesn't evict pods for the Mac's disk
+kubeadmConfigPatches:
+- |
+  kind: KubeletConfiguration
+  systemReserved:
+    memory: 2Gi
+  evictionHard:
+    memory.available: 500Mi
+    nodefs.available: "0%"
+    nodefs.inodesFree: "0%"
+    imagefs.available: "0%"
