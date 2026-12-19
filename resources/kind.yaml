@@ -17,35 +17,35 @@
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
-- role: control-plane
-  # The ingress controller is scheduled on this node and binds host ports 80/443
-  labels:
-    ingress-ready: "true"
-  extraPortMappings:
-  - containerPort: 80
-    hostPort: ${KIND_HTTP_PORT}
-    listenAddress: ${KIND_LISTEN_ADDRESS}
-    protocol: TCP
-  - containerPort: 443
-    hostPort: ${KIND_HTTPS_PORT}
-    listenAddress: ${KIND_LISTEN_ADDRESS}
-    protocol: TCP
-  # Persistent volumes created by the hostpath and standard storage classes are stored on the host
-  extraMounts:
-  - hostPath: ${KIND_DATA_DIR}/storage
-    containerPath: /var/local-path-provisioner
+  - role: control-plane
+    # The ingress controller is scheduled on this node and binds host ports 80/443
+    labels:
+      ingress-ready: "true"
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: ${KIND_HTTP_PORT}
+        listenAddress: ${KIND_LISTEN_ADDRESS}
+        protocol: TCP
+      - containerPort: 443
+        hostPort: ${KIND_HTTPS_PORT}
+        listenAddress: ${KIND_LISTEN_ADDRESS}
+        protocol: TCP
+    # Persistent volumes created by the hostpath and standard storage classes are stored on the host
+    extraMounts:
+      - hostPath: ${KIND_DATA_DIR}/storage
+        containerPath: /var/local-path-provisioner
 # The node's allocatable memory is the Docker VM's less systemReserved and the hard eviction threshold, e.g. 16GB less
 # 2.5Gi, so the scheduler only starts a pod when its request fits in that. systemReserved is for what isn't in a pod's
 # request: the node's containerd, kubelet and kernel, and the control plane's static pods, which request no memory. The
 # kubelet evicts pods, those furthest over their requests first, when the VM has less than 500Mi free. Setting
 # evictionHard replaces kind's, so its other thresholds are kind's, 0%, kind doesn't evict pods for the Mac's disk
 kubeadmConfigPatches:
-- |
-  kind: KubeletConfiguration
-  systemReserved:
-    memory: 2Gi
-  evictionHard:
-    memory.available: 500Mi
-    nodefs.available: "0%"
-    nodefs.inodesFree: "0%"
-    imagefs.available: "0%"
+  - |
+    kind: KubeletConfiguration
+    systemReserved:
+      memory: 2Gi
+    evictionHard:
+      memory.available: 500Mi
+      nodefs.available: "0%"
+      nodefs.inodesFree: "0%"
+      imagefs.available: "0%"
