@@ -62,6 +62,11 @@ jobs:
       - run: bin/ci-runner-image.sh
       # The voters apps' images, at their votersImageTag, are published on Docker Hub
       - run: bin/ci-voters-images.sh
+      # The kind cluster's configuration, resources/kind.yaml, has one node that reserves memory for the system, and its
+      # apps fit in a 24GB Mac's memory, see the Memory section of README.md
+      - run: bin/ci-tools.sh envsubst
+      - run: PATH="${HOME}/.local/bin:${PATH}" bin/ci-kind-config.sh
+      - run: bin/ci-local-memory.sh
 
   workflows:
     needs: changes
@@ -91,7 +96,7 @@ jobs:
     runs-on: ${{ format('{0}pc-dae-gitops-aws-eks-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
-      - run: bin/ci-tools.sh shellcheck
+      - run: bin/ci-tools.sh shellcheck envsubst
       - name: shellcheck
         run: PATH="${HOME}/.local/bin:${PATH}" shellcheck bin/ci-*.sh
       - name: Test bin/ci-changes.sh
@@ -102,3 +107,7 @@ jobs:
         run: bin/ci-runner-image-test.sh
       - name: Test bin/ci-voters-images.sh
         run: bin/ci-voters-images-test.sh
+      - name: Test bin/ci-kind-config.sh
+        run: PATH="${HOME}/.local/bin:${PATH}" bin/ci-kind-config-test.sh
+      - name: Test bin/ci-local-memory.sh
+        run: bin/ci-local-memory-test.sh

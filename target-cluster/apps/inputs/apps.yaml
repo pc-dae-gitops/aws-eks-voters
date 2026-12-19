@@ -596,7 +596,12 @@ spec:
       # Claude agent section of pc-dae-gitops/mac-k8s's README. Unset it to go back to the kind cluster's. They read this
       # cluster, except secrets, and get the Claude Code OAuth token, which deploy-apps.sh writes to this cluster's Vault
       # from CLAUDE_CODE_OAUTH_TOKEN. They use claude-runner-sa, not arc-runner-sa. No runner.cache, it is a kind
-      # hostPath volume
+      # hostPath volume. They build images with the arc-runners chart's rootless BuildKit sidecar, runner.buildkit.enabled,
+      # at BUILDKIT_HOST, so the agent can check a change with docker buildx build before it pushes, see the comment
+      # above the kind cluster's claude-* apps, with a 2 CPU limit, as the aws-cd-* runner sets have. They don't get the
+      # dockerhub-credentials secret, so they can't push to Docker Hub. The sidecar runs with Unconfined seccomp and
+      # AppArmor profiles, so the claude-* namespaces, like the cd-* ones, must not enforce the restricted Pod Security
+      # Standard, they have no Pod Security labels
 
       - name: claude-pc-dae-observability
         namespace: claude-pc-dae-observability
@@ -643,6 +648,14 @@ spec:
                   printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
+                # runners. 2 CPUs, as the aws-cd-* runner sets have, so one build can't fill a node, see the comment above
+                # cd-pc-dae-observability's buildkit
+                buildkit:
+                  enabled: true
+                  resources:
+                    limits:
+                      cpu: "2"
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
                 # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
                 resources:
@@ -723,6 +736,14 @@ spec:
                   printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
+                # runners. 2 CPUs, as the aws-cd-* runner sets have, so one build can't fill a node, see the comment above
+                # cd-pc-dae-observability's buildkit
+                buildkit:
+                  enabled: true
+                  resources:
+                    limits:
+                      cpu: "2"
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
                 # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
                 resources:
@@ -803,6 +824,14 @@ spec:
                   printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
+                # runners. 2 CPUs, as the aws-cd-* runner sets have, so one build can't fill a node, see the comment above
+                # cd-pc-dae-observability's buildkit
+                buildkit:
+                  enabled: true
+                  resources:
+                    limits:
+                      cpu: "2"
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
                 # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
                 resources:
@@ -883,6 +912,14 @@ spec:
                   printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
+                # runners. 2 CPUs, as the aws-cd-* runner sets have, so one build can't fill a node, see the comment above
+                # cd-pc-dae-observability's buildkit
+                buildkit:
+                  enabled: true
+                  resources:
+                    limits:
+                      cpu: "2"
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
                 # it may burst to 4 CPUs and 8Gi, the chart's default is 2 and 4Gi
                 resources:
@@ -921,7 +958,8 @@ spec:
       # CD runners, one runner scale set per repository, aws-cd-<owner>-<repository>, beside the kind cluster's
       # cd-<owner>-<repository>, for the repository's cd.yaml to publish from. Its publish job's runs-on names the kind
       # cluster's, so it needs a variable to choose this one, as CLAUDE_AGENT_RUNNER does for the agent. Only they get
-      # the write-scoped Docker Hub token, DOCKER_HUB_WRITE, and they have no cluster access. They build images with the
+      # the write-scoped Docker Hub token, DOCKER_HUB_WRITE, and they have no cluster access. They, and the Claude agent
+      # runners, which don't push to Docker Hub, build images with the
       # arc-runners chart's rootless BuildKit sidecar, which runs with Unconfined seccomp and AppArmor profiles, so the
       # cd-* namespaces must not enforce the restricted Pod Security Standard. No runner.cache, they publish with
       # credentials

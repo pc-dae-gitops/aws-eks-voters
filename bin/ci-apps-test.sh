@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
-# and a non-CD app with BuildKit or the Docker Hub credentials, a runner set without runnerImage or with an image in the
-# kind cluster's local registry, a Claude agent runner set without runner.resources' requests and limits, a voters app
+# and a general app with BuildKit, a non-CD app, a Claude agent one too, with the Docker Hub credentials, a Claude agent
+# runner set without BuildKit, a runner set without runnerImage or with an image in the kind cluster's local registry, a
+# Claude agent runner set without runner.resources' requests and limits, a voters app
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
 # cluster that isn't kind without listener requests or with a listener CPU request over 100m, a BuildKit runner set on a
@@ -108,8 +109,19 @@ expect pass "a cd-* app with BuildKit and the Docker Hub credentials" "${ROOT_DI
     "$(app cd-example "${BUILDKIT}
                 envFromSecrets:
                   - dockerhub-credentials" "${SECRET}" | cluster cd)"
-expect fail "a non-CD app with BuildKit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app claude-example "${BUILDKIT}" | cluster buildkit)"
+expect fail "a general app with BuildKit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "${BUILDKIT}" | cluster buildkit)"
+expect fail "an arc-* app with BuildKit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app arc-example "${BUILDKIT}" | cluster arc-buildkit)"
+expect fail "a Claude agent app with the dockerhub-credentials secret" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${BUILDKIT}
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 1Gi
+                  limits:
+                    cpu: \"4\"
+                    memory: 8Gi" "${SECRET}" | cluster claude-secret)"
 expect fail "a non-CD app with the Docker Hub credentials in its environment" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app example "${ENV_FROM}" | cluster env)"
 expect fail "a non-CD app with the dockerhub-credentials secret" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
@@ -120,7 +132,10 @@ expect fail "a runner set with an image in the kind cluster's local registry" "$
     --policy-only "$(RUNNER_IMAGE='              runnerImage: localhost:5001/arc-runner:0.5.0' app example "" |
         cluster local-image)"
 
+# A Claude agent runner set builds images with BuildKit, and sets runner.resources
 RESOURCES='              runner:
+                buildkit:
+                  enabled: true
                 resources:
                   requests:
                     cpu: 500m
@@ -156,6 +171,10 @@ expect pass "a Claude agent runner set with runner.resources" "${ROOT_DIR}/bin/c
     "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-resources)"
 expect fail "a Claude agent runner set without runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "" | cluster claude-no-resources)"
+expect fail "a Claude agent runner set without BuildKit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "$(sed '/buildkit:/,/enabled: true/d' <<<"${RESOURCES}")" | cluster claude-no-buildkit)"
+expect fail "a Claude agent runner set with BuildKit off" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${RESOURCES/enabled: true/enabled: false}" | cluster claude-buildkit-off)"
 expect fail "a Claude agent runner set without a CPU limit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "$(grep -v 'cpu: "4"' <<<"${RESOURCES}")" | cluster claude-no-cpu-limit)"
 expect pass "a non-Claude runner set without runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
@@ -535,7 +554,7 @@ expect fail "commented out apps that aren't valid YAML once restored" "${ROOT_DI
         '#          - name: example' '#            values:' '#              clusters: [${clusterName}]' |
         cluster flow-list)"
 expect fail "commented out apps that break a policy" "${ROOT_DIR}/bin/ci-apps-restored.sh" --policy-only \
-    "$(app claude-example "${BUILDKIT}" | sed -e 's/^    apps:$/    apps: []\n#    apps:/' \
+    "$(app example "${BUILDKIT}" | sed -e 's/^    apps:$/    apps: []\n#    apps:/' \
         -e '/^      /s/^/#/' | cluster restored-buildkit)"
 if [[ "$(grep -c '^#' "${work}/restored-buildkit/apps/inputs/apps.yaml")" -lt 5 ]]; then
     echo "FAIL: the commented out apps that break a policy aren't commented out" >&2

@@ -119,7 +119,56 @@ The available extras are:
 | `audit` | Kubernetes API audit logging to `$KIND_DATA_DIR/audit` |
 | `host-data` | Mounts `$KIND_HOST_DATA_DIR` read only at `/var/local-host-data` on every node, used by the voters app's `voters-loader` Job. Only applied when the cluster is created, recreate it with `kind-cluster.sh --delete` then `setup.sh --kind` to add it |
 
-The kind configuration is the `resources/kind.yaml` file in the mac-k8s repository. To change it, copy it to `resources/kind.yaml` in your configuration repository and edit it, it is passed through `envsubst` so it can reference environment variables. Extras can be overridden or added in the same way, in `resources/kind-extras`.
+The kind configuration is the `resources/kind.yaml` file in the mac-k8s repository, unless your configuration repository has its own `resources/kind.yaml`. To change it, copy it to `resources/kind.yaml` in your configuration repository and edit it, it is passed through `envsubst` so it can reference environment variables. Extras can be overridden or added in the same way, in `resources/kind-extras`.
+
+This repository has its own `resources/kind.yaml`: one node, rather than mac-k8s's control plane and two workers, which reserves memory for the system, see [Memory](#memory). It only applies when the cluster is created, recreate the cluster to use it.
+
+### Memory
+
+The kind cluster runs on a 24GB MacBook Air with the observability apps, the voters app, and the CI, Claude agent and CD runners of four repositories. It struggled before: Docker Desktop's VM ran out of memory and the Mac slowed down. These were the causes:
+
+- **Three nodes.** kind's nodes are containers in Docker Desktop's VM, and each reports the whole VM's memory. With mac-k8s's control plane and two workers, the scheduler thought it had three times the memory there was, so it started pods until the VM ran out.
+- **The runner scale sets' listeners.** The arc-runners chart's listener requests 500m CPU and 1Gi of memory, but it idles at about 1m CPU and 10Mi. The eleven scale sets' listeners requested 5.5 CPUs and 11Gi.
+- **The observability charts' defaults.** These are sized for bigger clusters: two otel gateways, and otel, VictoriaMetrics and Grafana limits of 1Gi to 2Gi each, 11Gi of limits in total. [#13](https://github.com/pc-dae-gitops/aws-eks-voters/pull/13) added the apps to the kind cluster, and they were commented out again the same day.
+- **Runner concurrency and sizes.** Up to 6 CI runners per repository, 3 Claude agent runners and 3 CD runners, each with the chart's 8Gi limit, and a BuildKit sidecar with another 8Gi for each CD runner.
+
+Mimir and the distributed VictoriaMetrics, VMCluster, and Loki only ran on the EKS cluster, the kind cluster's otel collectors sent to them. They need several GiB each and aren't for a laptop.
+
+The kind cluster now has:
+
+- **One node**, `resources/kind.yaml`. It reserves 2Gi of memory for the system, `systemReserved`, and the kubelet evicts pods when the VM has less than 500Mi free. A pod that doesn't fit stays Pending, e.g. a runner waits for another to finish, rather than the VM running out of memory.
+- **Listeners that request 25m CPU and 64Mi.** This is the same as the EKS cluster's listeners.
+- **The observability charts' single instance modes, with smaller resources.** One otel gateway, a VMSingle and a monolithic Loki, with the requests and limits in this table:
+
+  | Pod | Request | Limit |
+  | --- | --- | --- |
+  | otel-node, one per node | 128Mi | 512Mi |
+  | otel-cluster | 256Mi | 768Mi |
+  | otel-gateway | 200Mi | 768Mi |
+  | VictoriaMetrics' VMSingle | 512Mi | 1Gi |
+  | Loki, the chart's default | 256Mi | 1Gi |
+  | Grafana | 256Mi | 1Gi |
+
+- **Fewer runners at a time, with requests about what a job uses.** Jobs beyond `maxRunners` wait in GitHub's queue. A runner the node has no room for waits as a Pending pod until another finishes.
+
+  | Runner scale sets | `maxRunners` | Request | Limit |
+  | --- | --- | --- | --- |
+  | CI, `<owner>-<repository>-runners` | 3, was 6 | 1Gi | 4Gi |
+  | Claude agent, `claude-*` | 3 | 2Gi | 6Gi |
+  | CD, `cd-*` | 1, was 3 | 512Mi | 2Gi |
+  | CD's BuildKit sidecar | | 2Gi | 6Gi |
+
+`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 5.2Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 10.7Gi.
+
+Set Docker Desktop's resources, in Settings > Resources > Advanced, before you create the cluster:
+
+- **Memory limit: 16GB.** This leaves 8GB for macOS and its apps.
+- **Swap: 1GB**, Docker Desktop's default.
+- **CPU limit: two fewer than the Mac's cores.** A CD job's two-platform build emulates the other platform with QEMU and keeps BuildKit's 4 CPUs busy.
+
+With a different memory limit, check the apps still fit with `LOCAL_DOCKER_MEMORY=<limit>Gi bin/ci-local-memory.sh`.
+
+To move an existing cluster to one node, recreate it with `kind-cluster.sh --delete`, then `setup.sh --kind`, which initialises Vault and runs `deploy-apps.sh` to write the apps' secrets again. The persistent volumes, e.g. the voters database, Loki's and VictoriaMetrics', start empty. Check the node's allocatable memory and what is requested of it with `kubectl describe node`, under Allocatable and Allocated resources. Check what the pods use with `kubectl top pods -A --sort-by=memory`. Then compare `LOCAL_CORE_MEMORY`, the estimate for mac-k8s's apps in `bin/ci-local-memory.sh`, with the requests of the flux-system, vault, cert-manager, ingress-nginx, external-secrets, kyverno, consul and kube-system pods.
 
 ### OpenShift Local (crc)
 
@@ -197,6 +246,8 @@ The kind cluster runs the [observability](https://github.com/pc-dae/observabilit
 | `loki` | A monolithic, single binary, Loki, 7 days' retention on a 10Gi volume | `https://loki.kubernetes.local.internal`, the Loki components' status |
 | `grafana` | Grafana, with the VictoriaMetrics, the default, and Loki data sources and the observability repository's dashboards | `https://grafana.kubernetes.local.internal` |
 
+They are the charts' single instance modes, with smaller requests and limits than the charts' defaults, and one otel gateway, so they fit on the Mac, see [Memory](#memory).
+
 Set `GRAFANA_ADMIN_PASSWORD` in your bash profile, see [Secrets](#secrets), add the host names to `/etc/hosts`, see [DNS](#dns), then run `deploy-apps.sh`, which writes the Grafana admin password to Vault. Log in to Grafana as `admin`. The charts are in a public repository, so no GitHub token is needed for them. To turn on New Relic or Splunk, set the otel app's `otelNewRelic` or `otelSplunk` config to `"true"` and add its `newrelic-key` or `splunk-hec-token` secret, see the mac-k8s README.
 
 The EKS cluster's observability apps, in `target-cluster/apps/inputs/apps.yaml`, use Mimir as the only metrics store, there is no `victoria-metrics` app: the otel gateway sends the node and cluster collectors' Prometheus format metrics to Mimir, `http://mimir-gateway.mimir.svc/otlp`, and its logs and events to Loki, and Grafana's default data source is Mimir, with its VictoriaMetrics data source turned off.
@@ -239,6 +290,8 @@ The CI workflow, `.github/workflows/ci.yaml`, runs on pull requests and pushes t
 | Every image a pc-dae-voters/voters app deploys at its `votersImageTag`, `${votersRegistry}/<image>:${votersImageTag}` in the app's `sourcePath`, rendered with `kubectl kustomize` from its `sourceBranch`, is published on Docker Hub, so `votersImageTag` is only raised once the voters repository's CD has pushed that release. A `votersRegistry` that isn't Docker Hub, `docker.io/<account>`, is skipped | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-voters-images.sh` |
 | `actionlint`. Every job's `runs-on`, evaluated with GitHub's own expression evaluator, `@actions/expressions`, is one of `.github/actionlint.yaml`'s labels with `RUNNER_PREFIX` unset, empty or `local`, and `<prefix>-` that label with `RUNNER_PREFIX` set, e.g. `aws` | `.github/workflows`, `.github/actionlint.yaml` or `bin/ci-runs-on` changes | `bin/ci-runs-on-test.sh` |
 | `markdownlint-cli2`, with the rules in `.markdownlint-cli2.yaml` | A Markdown file changes | |
-| `shellcheck` and the scripts' tests | `bin/ci-*.sh` changes | `bin/ci-changes-test.sh`, `bin/ci-apps-test.sh`, `bin/ci-runner-image-test.sh`, `bin/ci-voters-images-test.sh` |
+| The kind cluster's configuration, `resources/kind.yaml`, rendered as mac-k8s's `kind-cluster.sh` does, with the extras `.envrc`'s `KIND_EXTRAS` lists, only uses variables `kind-cluster.sh` sets. It has one node, a control-plane, labelled `ingress-ready`, which maps ports 80 and 443 and mounts `/var/local-path-provisioner`, and `/var/local-host-data` with the `host-data` extra. Its KubeletConfiguration patches set `systemReserved.memory` and all of `evictionHard`'s thresholds, as setting it replaces kind's. See [Memory](#memory) | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml`, `resources/kind.yaml`, `resources/kind-extras` or `.envrc` changes | `bin/ci-kind-config.sh` |
+| The kind cluster's apps, rendered with `bin/ci-apps.sh` and, for the Kustomize apps, e.g. voters, `kubectl kustomize`, fit in the node's allocatable memory: a 16GB Docker VM, `LOCAL_DOCKER_MEMORY`, less `resources/kind.yaml`'s `systemReserved` and `evictionHard` memory. This covers the pods that always run, the runner scale sets' listeners and a `LOCAL_CORE_MEMORY` estimate for mac-k8s's apps, with one CI, one Claude agent and one CD runner. Every runner pod requests and limits its memory. It prints each pod's requests and limits. See [Memory](#memory) | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml`, `resources/kind.yaml`, `resources/kind-extras` or `.envrc` changes | `bin/ci-local-memory.sh` |
+| `shellcheck` and the scripts' tests | `bin/ci-*.sh` changes | `bin/ci-changes-test.sh`, `bin/ci-apps-test.sh`, `bin/ci-runner-image-test.sh`, `bin/ci-voters-images-test.sh`, `bin/ci-kind-config-test.sh`, `bin/ci-local-memory-test.sh` |
 
-Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`, they need `helm`, `yq`, `jq`, `python3`, `npm` and `git`, and install the other tools they use into `~/.local/bin` with `bin/ci-tools.sh`.
+Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`, they need `helm`, `yq`, `jq`, `python3`, `npm`, `kubectl` and `git`, and install the other tools they use into `~/.local/bin` with `bin/ci-tools.sh`, e.g. a8m's `envsubst` for `bin/ci-kind-config.sh`.

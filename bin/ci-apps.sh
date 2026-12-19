@@ -2,7 +2,11 @@
 
 # Checks the clusters' apps, <cluster>/apps/inputs/apps.yaml:
 #  - Policy: only the CD runner scale sets, the cd-* apps, may have the write-scoped Docker Hub token, the
-#    dockerhub-credentials secret, or set runner.buildkit.enabled, see the comments in local-cluster's apps.yaml.
+#    dockerhub-credentials secret. Only the cd-* apps and the Claude agent runner sets, the claude-* apps, may set
+#    runner.buildkit.enabled, the rootless BuildKit sidecar, not the general runner sets, and every claude-* app's
+#    arc-runners chart releases set it, so the agent can build images to check a change before it pushes, see the
+#    comments in the clusters' apps.yaml. When rendered, a release with runner.buildkit.enabled has the buildkit
+#    container.
 #  - Every arc-runners chart release sets runnerImage: the chart's default image, paulcarltondae/arc-runner:<tag>, isn't
 #    always published, and is prefixed with the cluster-config's registry.
 #  - No app's config or release values use the kind cluster's local registry, localhost[:<port>]/..., which only has the
@@ -156,20 +160,39 @@ sys.stdout.write(text)
 ' "$1"
 }
 
-# policy <apps.yaml>: the apps, other than cd-*, that have the Docker Hub credentials or BuildKit
+# policy <apps.yaml>: the apps, other than cd-*, that have the Docker Hub credentials, the apps, other than cd-* and
+# claude-*, that set BuildKit, and the claude-* apps' arc-runners releases that don't
 function policy() {
     local apps="$1" offenders
     offenders="$(yq -r '
         .spec.defaultValues.apps // [] | .[] | select(.name | test("^cd-") | not) |
         select(
             ((.secrets // {}) | has("dockerhub-credentials")) or
-            ([.releases // [] | .[] | .values.runner.envFromSecrets // [] | .[] | select(. == "dockerhub-credentials")] | length > 0) or
-            ([.releases // [] | .[] | select(.values.runner.buildkit.enabled == true)] | length > 0)
+            ([.releases // [] | .[] | .values.runner.envFromSecrets // [] | .[] | select(. == "dockerhub-credentials")] | length > 0)
         ) | .name' "${apps}")"
     local app
     while read -r app; do
         [[ -n "${app}" ]] || continue
-        fail "${apps}: ${app} isn't a cd-* app but has the dockerhub-credentials secret or runner.buildkit.enabled"
+        fail "${apps}: ${app} isn't a cd-* app but has the dockerhub-credentials secret"
+    done <<<"${offenders}"
+
+    offenders="$(yq -r '
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^(cd|claude)-") | not) |
+        select([.releases // [] | .[] | select(.values.runner.buildkit.enabled == true)] | length > 0) |
+        .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} sets runner.buildkit.enabled, only the cd-* and claude-* apps may build images"
+    done <<<"${offenders}"
+
+    # shellcheck disable=SC2016 # $app is a yq variable
+    offenders="$(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^claude-")) | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and .values.runner.buildkit.enabled != true) |
+        $app.name + ", release " + .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} doesn't set runner.buildkit.enabled, the Claude agent builds images to check its changes"
     done <<<"${offenders}"
 
     # shellcheck disable=SC2016 # $app is a yq variable
@@ -646,6 +669,13 @@ function release() {
         [[ "${stdout_log}" == "0" || "${stdout_log}" == "false" ]] ||
             fail "${apps}: ${app}, release ${name}: the runner container's ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT is" \
                 "\"${stdout_log}\", not \"0\" or \"false\""
+    fi
+
+    # A release with BuildKit has the buildkit container
+    if [[ "$(yq -r '.runner.buildkit.enabled // false' "${dir}/values.yaml")" == "true" ]]; then
+        [[ -n "$(yq -r '[(.spec.initContainers // []), (.spec.containers // [])] | flatten | .[] |
+            select(.name == "buildkit") | .name' "${dir}/pod.yaml" | head -n 1)" ]] ||
+            fail "${apps}: ${app}, release ${name}: runner.buildkit.enabled, but the runner pod has no buildkit container"
     fi
 
     # On a cluster that isn't kind, a release with BuildKit limits its container to BUILDKIT_MAX_CPU_MILLICORES
