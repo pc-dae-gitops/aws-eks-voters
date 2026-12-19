@@ -12,7 +12,7 @@ data:
   ingressClassName: "nginx"
   clusterName: "k8s-paul-carlton-pauls-macbook-air"
   dnsSuffix: "kubernetes.local.internal"
-  clusterIP: ""
+  clusterIP: "10.96.244.79"
   scmType: "github"
   # The organisation's own registry host, CORP_REGISTRY, empty for Docker Hub. Not paulcarltondae, a common shell variable,
   # e.g. a Docker Hub namespace, that the charts would put in front of their own paulcarltondae/... image paths
