@@ -376,7 +376,15 @@ spec:
       # region aws, when it is available again.
       # The runners can read the whole cluster, except secrets, and get the Claude Code OAuth token, which deploy-apps.sh
       # writes to this cluster's Vault from CLAUDE_CODE_OAUTH_TOKEN. They use claude-runner-sa, not arc-runner-sa, which
-      # can read the app's Vault secrets
+      # can read the app's Vault secrets.
+      # They build images with the arc-runners chart's rootless BuildKit sidecar, runner.buildkit.enabled, at
+      # BUILDKIT_HOST, so the agent can check a change with docker buildx build before it pushes, and push pre-release
+      # tags to the kind cluster's local registry. They can't docker run, docker compose or use Testcontainers, CI does
+      # those, see pc-dae-gitops/mac-k8s#105. The sidecar requests 500m and 1Gi, can use up to 8Gi, and keeps up to 60Gi
+      # of cache in an emptyDir, for each agent pod while it runs. They don't get the dockerhub-credentials secret, so
+      # they can't push to Docker Hub, bin/ci-apps.sh checks both. The sidecar runs with Unconfined seccomp and AppArmor
+      # profiles, so the claude-* namespaces, like the cd-* ones, must not enforce the restricted Pod Security Standard,
+      # they have no Pod Security labels
 
       - name: claude-pc-dae-observability
         namespace: claude-pc-dae-observability
@@ -408,6 +416,10 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
+                # runners. The chart's requests and limits, as the cd-* apps have
+                buildkit:
+                  enabled: true
                 # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache
                 cache:
@@ -469,6 +481,10 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
+                # runners. The chart's requests and limits, as the cd-* apps have
+                buildkit:
+                  enabled: true
                 # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache
                 cache:
@@ -530,6 +546,10 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
+                # runners. The chart's requests and limits, as the cd-* apps have
+                buildkit:
+                  enabled: true
                 # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache
                 cache:
@@ -591,6 +611,10 @@ spec:
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
+                # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
+                # runners. The chart's requests and limits, as the cd-* apps have
+                buildkit:
+                  enabled: true
                 # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache
                 cache:
@@ -633,9 +657,9 @@ spec:
       # general runners don't have it. DOCKER_HUB_WRITE is set by ~/.bash_creds.sh. They have no cluster access.
       # They build images with the arc-runners chart's rootless BuildKit sidecar, runner.buildkit.enabled, at
       # BUILDKIT_HOST, with the docker CLI and buildx plugin in runner image 0.5.0, see mac-k8s's arc-runners README. Only
-      # the CD runners build and push, so leave runner.buildkit off for the other runner scale sets. The sidecar runs with
-      # Unconfined seccomp and AppArmor profiles, so the cd-* namespaces must not enforce the restricted Pod Security
-      # Standard.
+      # the CD runners push to Docker Hub, and only they and the Claude agent runners build, so leave runner.buildkit off
+      # for the general runner scale sets, bin/ci-apps.sh checks it. The sidecar runs with Unconfined seccomp and
+      # AppArmor profiles, so the cd-* namespaces must not enforce the restricted Pod Security Standard.
 
       - name: cd-pc-dae-observability
         namespace: cd-pc-dae-observability
