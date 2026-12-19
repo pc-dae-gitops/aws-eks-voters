@@ -71,18 +71,10 @@ base="${head}"
 head="$(commit target-cluster/flux/cluster-config.yaml)"
 expect "${base}" "${head}" "$(outputs true true false false false)"
 
-# The kind cluster's configuration, which the apps job's bin/ci-kind-config.sh and bin/ci-local-memory.sh check
+# The EKS config's claude_agent_namespaces must match the EKS cluster's claude-* apps, bin/ci-apps.sh checks it
 base="${head}"
-head="$(commit resources/kind.yaml)"
+head="$(commit local-cluster/flux/eks-config.yaml)"
 expect "${base}" "${head}" "$(outputs true true false false false)"
-
-base="${head}"
-head="$(commit resources/kind-extras/example.sh)"
-expect "${base}" "${head}" "$(outputs false true false false false)"
-
-base="${head}"
-head="$(commit .envrc)"
-expect "${base}" "${head}" "$(outputs false true false false false)"
 
 # YAML outside the cluster folders isn't the Flux configuration
 base="${head}"

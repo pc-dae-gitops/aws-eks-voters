@@ -24,5 +24,6 @@ data:
   tf_state_bucket: "tfstate-477780047633-eu-west-1-voters"
   tf_lock_table: "tfstate-lock-voters"
   # Namespaces on the EKS cluster whose claude-runner-sa gets the Claude agent's read-only AWS role, see
-  # terraform/aws/eks/claude-agent.tf
-  claude_agent_namespaces: ""
+  # terraform/aws/eks/claude-agent.tf: the namespaces of target-cluster/apps/inputs/apps.yaml's claude-* apps,
+  # bin/ci-apps.sh checks it
+  claude_agent_namespaces: "claude-pc-dae-observability,claude-pc-dae-voters-voters,claude-pc-dae-gitops-mac-k8s,claude-pc-dae-gitops-aws-eks-voters"

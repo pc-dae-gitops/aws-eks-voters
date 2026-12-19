@@ -614,6 +614,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
+          # your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -669,11 +674,20 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - claude-grafana-viewer-token
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
+                  # The read-only AWS role comes through EKS Pod Identity, local-cluster/flux/eks-config.yaml's
+                  # claude_agent_namespaces, which doesn't set the region
+                  - name: AWS_REGION
+                    value: ${awsRegion}
+                  # This cluster's Grafana, its Service: the ingress's certificate is from the local CA, which the
+                  # runner image doesn't trust
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
 
@@ -688,6 +702,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
+          # your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -743,11 +762,20 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - claude-grafana-viewer-token
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
+                  # The read-only AWS role comes through EKS Pod Identity, local-cluster/flux/eks-config.yaml's
+                  # claude_agent_namespaces, which doesn't set the region
+                  - name: AWS_REGION
+                    value: ${awsRegion}
+                  # This cluster's Grafana, its Service: the ingress's certificate is from the local CA, which the
+                  # runner image doesn't trust
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
 
@@ -762,6 +790,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
+          # your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -817,11 +850,20 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - claude-grafana-viewer-token
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
+                  # The read-only AWS role comes through EKS Pod Identity, local-cluster/flux/eks-config.yaml's
+                  # claude_agent_namespaces, which doesn't set the region
+                  - name: AWS_REGION
+                    value: ${awsRegion}
+                  # This cluster's Grafana, its Service: the ingress's certificate is from the local CA, which the
+                  # runner image doesn't trust
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
 
@@ -836,6 +878,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
+          # your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -891,11 +938,20 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - claude-grafana-viewer-token
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
+                  # The read-only AWS role comes through EKS Pod Identity, local-cluster/flux/eks-config.yaml's
+                  # claude_agent_namespaces, which doesn't set the region
+                  - name: AWS_REGION
+                    value: ${awsRegion}
+                  # This cluster's Grafana, its Service: the ingress's certificate is from the local CA, which the
+                  # runner image doesn't trust
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
 

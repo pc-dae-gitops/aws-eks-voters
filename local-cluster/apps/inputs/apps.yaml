@@ -520,6 +520,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
+          # your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -536,6 +541,14 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates, e.g. the EKS
+              # cluster's Grafana's: the apps ResourceSet copies its ConfigMap into the namespace. Added to the trust
+              # store, mounted at /etc/ssl/certs/custom-ca.crt
+              customCA:
+                enabled: true
+                configMapName: ${vaultCaConfigMap:=local-ca}
+                key: ${vaultCaKey:=CA.cer}
+                completeBundle: false
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
               # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
               # README.md
@@ -575,13 +588,25 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - claude-grafana-viewer-token
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
+                  # The EKS target cluster's Grafana, its ingress, whose certificate is from the local CA, customCA
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: https://grafana.${targetDnsSuffix}
+                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt
               clusterReader:
                 enabled: true
+              # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
+              # target's kubeconfig, which aws-creds.sh and eks-target.sh --finish write to Vault, mounted as files, see
+              # the arc-runners chart's targetReader. Plain kubectl still reads this cluster
+              targetReader:
+                enabled: true
+                vaultSecretsPrefix: ${vaultSecretsPrefix:=}
 
       - name: claude-pc-dae-voters-voters
         namespace: claude-pc-dae-voters-voters
@@ -594,6 +619,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
+          # your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -610,14 +640,14 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
-              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
-              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
-              # README.md
-              listener:
-                resources:
-                  requests:
-                    cpu: 25m
-                    memory: 64Mi
+              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates, e.g. the EKS
+              # cluster's Grafana's: the apps ResourceSet copies its ConfigMap into the namespace. Added to the trust
+              # store, mounted at /etc/ssl/certs/custom-ca.crt
+              customCA:
+                enabled: true
+                configMapName: ${vaultCaConfigMap:=local-ca}
+                key: ${vaultCaKey:=CA.cer}
+                completeBundle: false
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -649,13 +679,25 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - claude-grafana-viewer-token
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
+                  # The EKS target cluster's Grafana, its ingress, whose certificate is from the local CA, customCA
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: https://grafana.${targetDnsSuffix}
+                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt
               clusterReader:
                 enabled: true
+              # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
+              # target's kubeconfig, which aws-creds.sh and eks-target.sh --finish write to Vault, mounted as files, see
+              # the arc-runners chart's targetReader. Plain kubectl still reads this cluster
+              targetReader:
+                enabled: true
+                vaultSecretsPrefix: ${vaultSecretsPrefix:=}
 
       - name: claude-pc-dae-gitops-mac-k8s
         namespace: claude-pc-dae-gitops-mac-k8s
@@ -668,6 +710,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
+          # your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -684,6 +731,14 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates, e.g. the EKS
+              # cluster's Grafana's: the apps ResourceSet copies its ConfigMap into the namespace. Added to the trust
+              # store, mounted at /etc/ssl/certs/custom-ca.crt
+              customCA:
+                enabled: true
+                configMapName: ${vaultCaConfigMap:=local-ca}
+                key: ${vaultCaKey:=CA.cer}
+                completeBundle: false
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
               # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
               # README.md
@@ -723,13 +778,25 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - claude-grafana-viewer-token
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
+                  # The EKS target cluster's Grafana, its ingress, whose certificate is from the local CA, customCA
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: https://grafana.${targetDnsSuffix}
+                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt
               clusterReader:
                 enabled: true
+              # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
+              # target's kubeconfig, which aws-creds.sh and eks-target.sh --finish write to Vault, mounted as files, see
+              # the arc-runners chart's targetReader. Plain kubectl still reads this cluster
+              targetReader:
+                enabled: true
+                vaultSecretsPrefix: ${vaultSecretsPrefix:=}
 
       - name: claude-pc-dae-gitops-aws-eks-voters
         namespace: claude-pc-dae-gitops-aws-eks-voters
@@ -742,6 +809,11 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
+          # your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -758,6 +830,14 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates, e.g. the EKS
+              # cluster's Grafana's: the apps ResourceSet copies its ConfigMap into the namespace. Added to the trust
+              # store, mounted at /etc/ssl/certs/custom-ca.crt
+              customCA:
+                enabled: true
+                configMapName: ${vaultCaConfigMap:=local-ca}
+                key: ${vaultCaKey:=CA.cer}
+                completeBundle: false
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
               # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
               # README.md
@@ -797,11 +877,17 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
+                  - claude-grafana-viewer-token
                 extraEnv:
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
+                  # The EKS target cluster's Grafana, its ingress, whose certificate is from the local CA, customCA
+                  - name: CLAUDE_AGENT_GRAFANA_URL
+                    value: https://grafana.${targetDnsSuffix}
+                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
