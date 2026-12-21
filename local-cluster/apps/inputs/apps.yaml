@@ -518,6 +518,8 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
+          claude-grafana-viewer-token: 
+            claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
@@ -617,6 +619,8 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
+          claude-grafana-viewer-token: 
+            claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
@@ -708,6 +712,8 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          claude-grafana-viewer-token: 
+            claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
@@ -807,6 +813,8 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
+          claude-grafana-viewer-token: 
+            claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
