@@ -311,7 +311,7 @@ spec:
               runnerScaleSetName: pc-dae-observability-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
-              maxRunners: 3
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -361,7 +361,7 @@ spec:
               runnerScaleSetName: pc-dae-voters-voters-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
-              maxRunners: 3
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -411,7 +411,7 @@ spec:
               runnerScaleSetName: pc-dae-gitops-mac-k8s-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
-              maxRunners: 3
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -463,7 +463,7 @@ spec:
               runnerScaleSetName: pc-dae-gitops-aws-eks-voters-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
               # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
-              maxRunners: 3
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -533,7 +533,7 @@ spec:
               githubConfigSecret: pc-dae-observability-claude-gha
               runnerScaleSetName: claude-pc-dae-observability
               minRunners: 0
-              maxRunners: 3
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -629,7 +629,7 @@ spec:
               githubConfigSecret: pc-dae-voters-voters-claude-gha
               runnerScaleSetName: claude-pc-dae-voters-voters
               minRunners: 0
-              maxRunners: 3
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -717,7 +717,7 @@ spec:
               githubConfigSecret: pc-dae-gitops-mac-k8s-claude-gha
               runnerScaleSetName: claude-pc-dae-gitops-mac-k8s
               minRunners: 0
-              maxRunners: 3
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -813,7 +813,7 @@ spec:
               githubConfigSecret: pc-dae-gitops-aws-eks-voters-claude-gha
               runnerScaleSetName: claude-pc-dae-gitops-aws-eks-voters
               minRunners: 0
-              maxRunners: 3
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
