@@ -310,7 +310,7 @@ spec:
               githubConfigSecret: pc-dae-observability-gha
               runnerScaleSetName: pc-dae-observability-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
-              # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
+              # At most two jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
               maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
@@ -360,7 +360,7 @@ spec:
               githubConfigSecret: pc-dae-voters-voters-gha
               runnerScaleSetName: pc-dae-voters-voters-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
-              # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
+              # At most two jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
               maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
@@ -410,7 +410,7 @@ spec:
               githubConfigSecret: pc-dae-gitops-mac-k8s-gha
               runnerScaleSetName: pc-dae-gitops-mac-k8s-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
-              # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
+              # At most two jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
               maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
@@ -462,7 +462,7 @@ spec:
               githubConfigSecret: pc-dae-gitops-aws-eks-voters-gha
               runnerScaleSetName: pc-dae-gitops-aws-eks-voters-runners
               minRunners: 0  # Runners start when a job is queued, idle ones load the Mac
-              # At most three jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
+              # At most two jobs at a time, the chart's default is 6, the rest wait in GitHub's queue
               maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
@@ -518,8 +518,11 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
-          claude-grafana-viewer-token: 
-            claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The key is the environment variable
+          # mcp-grafana reads, runner.envFromSecrets passes it as is. Set CLAUDE_GRAFANA_VIEWER_TOKEN in your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           gitops-read:
@@ -614,8 +617,11 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
-          claude-grafana-viewer-token: 
-            claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The key is the environment variable
+          # mcp-grafana reads, runner.envFromSecrets passes it as is. Set CLAUDE_GRAFANA_VIEWER_TOKEN in your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           gitops-read:
@@ -702,8 +708,11 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-          claude-grafana-viewer-token: 
-            claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The key is the environment variable
+          # mcp-grafana reads, runner.envFromSecrets passes it as is. Set CLAUDE_GRAFANA_VIEWER_TOKEN in your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           gitops-read:
@@ -798,8 +807,11 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-          claude-grafana-viewer-token: 
-            claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
+          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The key is the environment variable
+          # mcp-grafana reads, runner.envFromSecrets passes it as is. Set CLAUDE_GRAFANA_VIEWER_TOKEN in your bash profile
+          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           gitops-read:
