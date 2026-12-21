@@ -180,11 +180,12 @@ spec:
             values:
               # A single node VMSingle, vmsingle-vm.victoria-metrics.svc:8428, 14 days' retention on a 10Gi volume
               mode: single
-              # The chart's are 1Gi and 2Gi, one kind cluster's metrics need less, see the Memory section of README.md
+              # The chart's are 1Gi and 2Gi, one kind cluster's metrics need less, it uses about 250Mi, see the Memory
+              # section of README.md
               resources:
                 requests:
                   cpu: 100m
-                  memory: 512Mi
+                  memory: 320Mi
                 limits:
                   memory: 1Gi
               victoria-metrics-k8s-stack:
@@ -518,7 +519,7 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
-          claude-grafana-viewer-token: 
+          claude-grafana-viewer-token:
             claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
@@ -614,7 +615,7 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
-          claude-grafana-viewer-token: 
+          claude-grafana-viewer-token:
             claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
@@ -642,6 +643,14 @@ spec:
                 configMapName: ${vaultCaConfigMap:=local-ca}
                 key: ${vaultCaKey:=CA.cer}
                 completeBundle: false
+              # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
+              # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
+              # README.md
+              listener:
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
               runner:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
@@ -702,7 +711,7 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-          claude-grafana-viewer-token: 
+          claude-grafana-viewer-token:
             claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
@@ -798,7 +807,7 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-          claude-grafana-viewer-token: 
+          claude-grafana-viewer-token:
             claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
