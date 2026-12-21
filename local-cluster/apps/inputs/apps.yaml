@@ -522,11 +522,6 @@ spec:
             claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
-          # your bash profile
-          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -623,11 +618,6 @@ spec:
             claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
-          # your bash profile
-          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -716,11 +706,6 @@ spec:
             claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
-          # your bash profile
-          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -817,11 +802,6 @@ spec:
             claude-grafana-viewer-token: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
-          # your bash profile
-          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
