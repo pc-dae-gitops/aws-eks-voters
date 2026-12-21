@@ -306,8 +306,13 @@ expect fail "a kind cluster's Claude agent runner set without targetReader" "${R
 # config's claude_agent_namespaces
 AWS_REGION='                  - name: AWS_REGION
                     value: eu-west-1'
+# with BuildKit's CPU limit, which a cluster that isn't kind's BuildKit runner sets need
+EKS_RESOURCES="${RESOURCES/enabled: true/enabled: true
+                  resources:
+                    limits:
+                      cpu: 1500m}"
 EKS_CLAUDE="${LISTENER}
-${RESOURCES}
+${EKS_RESOURCES}
 ${NO_STDOUT_LOG}
 ${CLAUDE_ENV_FROM}
                 extraEnv:
@@ -326,6 +331,10 @@ expect pass "a Claude agent runner set on a cluster that isn't kind" env EKS_CON
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${EKS_CLAUDE_APPS}"
 expect pass "a Claude agent runner set on a cluster that isn't kind, with no EKS config" \
     env EKS_CONFIG="${work}/no-eks-config.yaml" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${EKS_CLAUDE_APPS}"
+expect fail "a Claude agent runner set on a cluster that isn't kind without a BuildKit CPU limit" \
+    env EKS_CONFIG="$(eks_config claude-example)" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${EKS_CLAUDE/${EKS_RESOURCES}/${RESOURCES}}" "${GRAFANA_SECRET}" |
+        cluster eks-claude-no-buildkit-limit "" false)"
 expect fail "a Claude agent runner set on a cluster that isn't kind without AWS_REGION" \
     env EKS_CONFIG="$(eks_config claude-example)" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "${EKS_CLAUDE/${AWS_REGION}/}" "${GRAFANA_SECRET}" | cluster eks-claude-no-region "" false)"
