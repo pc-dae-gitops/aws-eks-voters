@@ -137,14 +137,17 @@ spec:
             timeout: 15m
             chart: ./otel/gateway/collector
             values:
-              # One gateway, the chart's default is 2, and the chart computes a 1Gi limit for each, see otel-node
+              # One gateway, the chart's default is 2, and the chart computes a 1Gi limit for each, see otel-node.
+              # The limit is 1536Mi: it uses about 630Mi, and after a restart, or the Mac waking, it replays its
+              # persistent queues, a few hundred Mi, and was OOM killed in a loop at 768Mi. The chart sets GOMEMLIMIT
+              # to 80% of the limit
               replicas: 1
               resources:
                 requests:
                   cpu: 25m
                   memory: 200Mi
                 limits:
-                  memory: 768Mi
+                  memory: 1536Mi
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}
               clusterName: ${clusterName}${suffix:=}
