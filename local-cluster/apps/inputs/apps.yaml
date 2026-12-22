@@ -575,15 +575,21 @@ spec:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
-                # runners. The chart's requests and limits, as the cd-* apps have
+                # runners. The chart's limits, as the cd-* apps have. The requests are small, the chart's are 500m and
+                # 1Gi: the sidecar idles unless the agent builds an image, which is rare
                 buildkit:
                   enabled: true
+                  resources:
+                    requests:
+                      cpu: 100m
+                      memory: 256Mi
                 # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
+                # it may burst to 4 CPUs and 6Gi. The request, 1536Mi, is between what Claude Code uses, about 600Mi, and
+                # a build's 2Gi or more, so two agents, 1792Mi each with the sidecar, leave room for a CD runner. So
                 # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
                 # the others wait, Pending, until one finishes, see the Memory section of README.md
                 # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
@@ -591,7 +597,7 @@ spec:
                 resources:
                   requests:
                     cpu: 250m
-                    memory: 2Gi
+                    memory: 1536Mi
                   limits:
                     cpu: "4"
                     memory: 6Gi
@@ -678,15 +684,21 @@ spec:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
-                # runners. The chart's requests and limits, as the cd-* apps have
+                # runners. The chart's limits, as the cd-* apps have. The requests are small, the chart's are 500m and
+                # 1Gi: the sidecar idles unless the agent builds an image, which is rare
                 buildkit:
                   enabled: true
+                  resources:
+                    requests:
+                      cpu: 100m
+                      memory: 256Mi
                 # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
+                # it may burst to 4 CPUs and 6Gi. The request, 1536Mi, is between what Claude Code uses, about 600Mi, and
+                # a build's 2Gi or more, so two agents, 1792Mi each with the sidecar, leave room for a CD runner. So
                 # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
                 # the others wait, Pending, until one finishes, see the Memory section of README.md
                 # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
@@ -694,7 +706,7 @@ spec:
                 resources:
                   requests:
                     cpu: 250m
-                    memory: 2Gi
+                    memory: 1536Mi
                   limits:
                     cpu: "4"
                     memory: 6Gi
@@ -781,15 +793,21 @@ spec:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
-                # runners. The chart's requests and limits, as the cd-* apps have
+                # runners. The chart's limits, as the cd-* apps have. The requests are small, the chart's are 500m and
+                # 1Gi: the sidecar idles unless the agent builds an image, which is rare
                 buildkit:
                   enabled: true
+                  resources:
+                    requests:
+                      cpu: 100m
+                      memory: 256Mi
                 # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
+                # it may burst to 4 CPUs and 6Gi. The request, 1536Mi, is between what Claude Code uses, about 600Mi, and
+                # a build's 2Gi or more, so two agents, 1792Mi each with the sidecar, leave room for a CD runner. So
                 # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
                 # the others wait, Pending, until one finishes, see the Memory section of README.md
                 # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
@@ -797,7 +815,7 @@ spec:
                 resources:
                   requests:
                     cpu: 250m
-                    memory: 2Gi
+                    memory: 1536Mi
                   limits:
                     cpu: "4"
                     memory: 6Gi
@@ -884,15 +902,21 @@ spec:
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
-                # runners. The chart's requests and limits, as the cd-* apps have
+                # runners. The chart's limits, as the cd-* apps have. The requests are small, the chart's are 500m and
+                # 1Gi: the sidecar idles unless the agent builds an image, which is rare
                 buildkit:
                   enabled: true
+                  resources:
+                    requests:
+                      cpu: 100m
+                      memory: 256Mi
                 # A persistent cache for the agent's Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
+                # it may burst to 4 CPUs and 6Gi. The request, 1536Mi, is between what Claude Code uses, about 600Mi, and
+                # a build's 2Gi or more, so two agents, 1792Mi each with the sidecar, leave room for a CD runner. So
                 # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
                 # the others wait, Pending, until one finishes, see the Memory section of README.md
                 # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
@@ -900,7 +924,7 @@ spec:
                 resources:
                   requests:
                     cpu: 250m
-                    memory: 2Gi
+                    memory: 1536Mi
                   limits:
                     cpu: "4"
                     memory: 6Gi
