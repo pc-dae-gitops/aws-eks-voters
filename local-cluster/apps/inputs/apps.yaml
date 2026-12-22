@@ -102,7 +102,7 @@ spec:
               # The chart computes 525Mi and 1280Mi, see otel-node
               resources:
                 requests:
-                  cpu: 50m
+                  cpu: 25m
                   memory: 256Mi
                 limits:
                   memory: 768Mi
@@ -141,7 +141,7 @@ spec:
               replicas: 1
               resources:
                 requests:
-                  cpu: 50m
+                  cpu: 25m
                   memory: 200Mi
                 limits:
                   memory: 768Mi
@@ -184,7 +184,7 @@ spec:
               # section of README.md
               resources:
                 requests:
-                  cpu: 100m
+                  cpu: 50m
                   memory: 320Mi
                 limits:
                   memory: 1Gi
@@ -263,7 +263,7 @@ spec:
                 # The chart's are 512Mi and 2Gi, see the Memory section of README.md
                 resources:
                   requests:
-                    cpu: 100m
+                    cpu: 50m
                     memory: 256Mi
                   limits:
                     memory: 1Gi
