@@ -7,6 +7,38 @@ spec:
   type: Static
   defaultValues:
     apps:
+      # The voters database, API and web UI, the election manager and the simulator, with a subset of the data, from the
+      # voters repository's deploy/kind folder, see its README.md. The voters-loader Job reads the voters data folder,
+      # KIND_HOST_DATA_DIR in .envrc, which the kind cluster's host-data extra mounts at /var/local-host-data on every
+      # node. The optional config keys votersAddressFiles (default "5"), votersNamesSample (default "200"),
+      # votersFullData (default "false") and votersDataPath (default /var/local-host-data) control the data loaded,
+      # nothing needs setting for the defaults. The API and web UI are at https://voters.${dnsSuffix}, the simulator at
+      # https://voters.${dnsSuffix}/simulator/
+      - name: voters
+        namespace: voters
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae-voters
+          sourceGitHubRepo: voters
+          sourceBranch: main
+          sourcePath: deploy/kind
+        config:
+          # The number of people the voters-loader Job generates
+          votersPeople: "1000"
+          # The images' registry, Docker Hub, where the voters repository's CD pushes them. The deploy/kind manifests'
+          # default is the kind cluster's local registry, localhost:5001, which only has the images bin/build-images.sh
+          # pushed to it, it isn't a cache. The nodes pull docker.io images through the kind cluster's docker.io
+          # pull-through cache, the mirror extra, so they are cached when the cluster is recreated. With a corporate
+          # registry, CORP_REGISTRY, use <registry>/paulcarltondae, or <CORP_MIRROR>/paulcarltondae with a mirror
+          votersRegistry: docker.io/paulcarltondae
+          # The images' tag, a release CD pushed to Docker Hub, the voters-api version in voters-api/pom.xml
+          votersImageTag: "1.0.0"
+        secrets:
+          # Only used when the database's data volume is initialised
+          voters-db:
+            PGPASSWORD: ${VOTERS_PGPASSWORD}
+            # The API's admin user's password, it always wins, see the voters repository's voters-api/README.md
+            ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
 
       # Observability: the otel collectors send this cluster's metrics to the victoria-metrics app, a single node
       # VMSingle, and its container logs and Kubernetes events to the loki app, a monolithic single binary Loki, and
