@@ -333,9 +333,11 @@ spec:
                 # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
                 # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
                 # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
+                # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
+                # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
-                    cpu: 500m
+                    cpu: 250m
                     memory: 1Gi
                   limits:
                     cpu: "4"
@@ -383,9 +385,11 @@ spec:
                 # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
                 # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
                 # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
+                # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
+                # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
-                    cpu: 500m
+                    cpu: 250m
                     memory: 1Gi
                   limits:
                     cpu: "4"
@@ -433,9 +437,11 @@ spec:
                 # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
                 # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
                 # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
+                # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
+                # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
-                    cpu: 500m
+                    cpu: 250m
                     memory: 1Gi
                   limits:
                     cpu: "4"
@@ -485,9 +491,11 @@ spec:
                 # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
                 # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
                 # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
+                # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
+                # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
-                    cpu: 500m
+                    cpu: 250m
                     memory: 1Gi
                   limits:
                     cpu: "4"
@@ -573,9 +581,11 @@ spec:
                 # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
                 # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
                 # the others wait, Pending, until one finishes, see the Memory section of README.md
+                # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
+                # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
-                    cpu: 500m
+                    cpu: 250m
                     memory: 2Gi
                   limits:
                     cpu: "4"
@@ -672,9 +682,11 @@ spec:
                 # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
                 # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
                 # the others wait, Pending, until one finishes, see the Memory section of README.md
+                # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
+                # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
-                    cpu: 500m
+                    cpu: 250m
                     memory: 2Gi
                   limits:
                     cpu: "4"
@@ -771,9 +783,11 @@ spec:
                 # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
                 # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
                 # the others wait, Pending, until one finishes, see the Memory section of README.md
+                # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
+                # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
-                    cpu: 500m
+                    cpu: 250m
                     memory: 2Gi
                   limits:
                     cpu: "4"
@@ -870,9 +884,11 @@ spec:
                 # it may burst to 4 CPUs and 6Gi. The request is about what a run uses, Claude Code and a build, so
                 # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
                 # the others wait, Pending, until one finishes, see the Memory section of README.md
+                # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
+                # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
-                    cpu: 500m
+                    cpu: 250m
                     memory: 2Gi
                   limits:
                     cpu: "4"
