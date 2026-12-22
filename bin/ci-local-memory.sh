@@ -5,10 +5,11 @@
 # node's allocatable memory is that less resources/kind.yaml's systemReserved memory and evictionHard
 # memory.available, and the scheduler only starts a pod when its memory request fits in what's left of it.
 # The pods that always run are the apps' Deployments, StatefulSets, DaemonSets and VMSingles, and every runner scale
-# set's listener, from local-cluster/apps/inputs/apps.yaml, rendered with bin/ci-apps.sh, and the Kustomize apps, those
-# with a sourcePath, e.g. voters, rendered with kubectl kustomize, and LOCAL_CORE_MEMORY, default 2Gi, for what
-# mac-k8s deploys and isn't in apps.yaml, e.g. Flux, Vault, cert-manager, External Secrets, the ingress controller,
-# kube-state-metrics and consul, whose requests the check doesn't render. It fails when:
+# set's listener, from local-cluster/apps/inputs/apps.yaml, rendered with bin/ci-apps.sh, including the charts from
+# mac-k8s, e.g. the claude-orchestrator and consul apps', and the Kustomize apps, those with a sourcePath, e.g. voters,
+# rendered with kubectl kustomize, and LOCAL_CORE_MEMORY, default 2Gi, for what mac-k8s deploys and isn't in apps.yaml,
+# e.g. Flux, Vault, cert-manager, External Secrets, the ingress controller and kube-state-metrics, whose requests the
+# check doesn't render. It fails when:
 #  - the pods that always run, and one runner of each kind, a CI, a Claude agent, claude-*, and a CD, cd-*, runner, the
 #    biggest of each kind's requests, don't fit in the node's allocatable memory, so a job of each kind can always start
 #  - a runner scale set's runner pod requests no memory, or doesn't limit it, so the scheduler can't keep it from
@@ -20,7 +21,7 @@
 # CI_APPS_WORK_DIR of the apps.yaml already rendered, and the check doesn't render it again.
 # Usage: bin/ci-local-memory.sh [<apps.yaml> [<kind.yaml>]]
 #   Default: local-cluster/apps/inputs/apps.yaml and resources/kind.yaml.
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 

@@ -37,6 +37,16 @@
 #    namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default local-cluster/flux/eks-config.yaml, which
 #    names no other namespace. When rendered, its runner container has CLAUDE_AGENT_GRAFANA_URL, the secret in its
 #    envFrom, and a mount at CLAUDE_AGENT_GRAFANA_CA_FILE.
+#  - The Claude orchestration server and session store, the claude-orchestrator app, see pc-dae-gitops/mac-k8s's
+#    images/claude-orchestrator/README.md: only on kind clusters, kindCluster "true", and only one, as two servers would
+#    both nudge and merge. Its claude-orchestrator-github-app secret's github_app_id and github_app_private_key are
+#    environment variables, e.g. ${GITHUB_CLAUDE_ORCHESTRATOR_APP_ID}, each of its config.repositories' namespaces is a
+#    claude-* app's, the Claude agent runner sets', and on a cluster with it every claude-* app's arc-runners chart
+#    release sets sessionStore.enabled, its namespace is in config.repositories, whose namespaces the server's
+#    NetworkPolicy lets reach it, and sessionStore.url is the server's Service,
+#    http://claude-orchestrator.<its namespace>.svc:8080. A cluster without it has no sessionStore.enabled release. When
+#    rendered, a release with sessionStore.enabled has CLAUDE_AGENT_SESSION_STORE_URL, its URL, in its runner container,
+#    and its projected token mounted at sessionStore.mountPath, default /var/run/secrets/claude-session-store.
 #  - On a cluster that isn't kind, kindCluster not "true", every arc-runners chart release sets listener.resources'
 #    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
 #    chart's default requests, 500m and 1Gi, reserved so much of the EKS cluster's CPU that its CD runners couldn't be
@@ -77,6 +87,9 @@
 #    its sourceBranch, then each upstream chart the release's HelmReleases install from a HelmRepository is rendered with
 #    the HelmRelease's values, and everything is validated with kubeconform. A URL in the values to a service in the
 #    cluster, http://<service>.<namespace>.svc..., must be in the namespace of one of the cluster's apps.
+#  - Every other chart release of an app with no sourceGitHubRepo, whose GitRepository is mac-k8s's main, the apps
+#    ResourceSet's default source, e.g. the claude-orchestrator, consul and arc-controller apps: rendered in the same
+#    way against the mac-k8s clone, MAC_K8S_REF or MAC_K8S_DIR, and the chart must exist there.
 # Needs helm, yq, jq, python3 and git, installs kubeconform with bin/ci-tools.sh. Clones mac-k8s at MAC_K8S_REF, default
 # main, unless MAC_K8S_DIR is set to a clone, and the apps' source repositories, which must be public, unless
 # SOURCE_REPOS_DIR is set to a folder with clones at <org>/<repository>/<branch>. CI_APPS_WORK_DIR, when set, keeps the
@@ -84,7 +97,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.13
+# Version: 1.14
 
 set -euo pipefail
 
@@ -94,6 +107,9 @@ KUBERNETES_VERSION="${KUBERNETES_VERSION:-1.37.0}"
 CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 MAC_K8S_REPO="${MAC_K8S_REPO:-https://github.com/pc-dae-gitops/mac-k8s.git}"
 MAC_K8S_REF="${MAC_K8S_REF:-main}"
+ORCHESTRATOR_APP="claude-orchestrator"
+ORCHESTRATOR_PORT=8080
+SESSION_STORE_MOUNT_PATH="/var/run/secrets/claude-session-store"
 LISTENER_MAX_CPU_MILLICORES=100
 BUILDKIT_MAX_CPU_MILLICORES=2000
 LOKI_CHART="./loki/loki"
@@ -343,6 +359,74 @@ function claude_access() {
             .namespace == strenv(NS))] | length > 0' "${apps}" > /dev/null ||
             fail "${eks_config}: claude_agent_namespaces names ${ns}, which isn't a claude-* app's namespace in ${apps}"
     done
+}
+
+# session_store <apps.yaml> <cluster-config.yaml>: the claude-orchestrator app, only on a kind cluster and only one,
+# with its GitHub App from environment variables and its repositories' namespaces the claude-* apps', and the Claude
+# agent runner sets' sessionStore, on, at the server's Service, for exactly the namespaces it lets in, when the cluster
+# has it, otherwise off
+function session_store() {
+    local apps="$1" kind count orchestrator_ns want_url key value release namespace enabled url ns
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    count="$(APP="${ORCHESTRATOR_APP}" yq '[.spec.defaultValues.apps // [] | .[] | select(.name == strenv(APP))] |
+        length' "${apps}")"
+    if [[ "${count}" -gt 1 ]]; then
+        fail "${apps}: ${count} ${ORCHESTRATOR_APP} apps, two servers would both nudge and merge"
+    fi
+    if [[ "${count}" -gt 0 && "${kind}" != "true" ]]; then
+        fail "${apps}: ${ORCHESTRATOR_APP} is only for the kind cluster, two servers would both nudge and merge"
+    fi
+    orchestrator_ns=""
+    if [[ "${count}" -gt 0 ]]; then
+        orchestrator_ns="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] |
+            select(.name == strenv(APP))] | .[0].namespace' "${apps}")"
+        want_url="http://${ORCHESTRATOR_APP}.${orchestrator_ns}.svc:${ORCHESTRATOR_PORT}"
+        for key in github_app_id github_app_private_key; do
+            value="$(APP="${ORCHESTRATOR_APP}" KEY="${key}" yq -r '[.spec.defaultValues.apps[] |
+                select(.name == strenv(APP))] | .[0].secrets["claude-orchestrator-github-app"][strenv(KEY)] // "" |
+                tostring' "${apps}")"
+            [[ "${value}" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}$ ]] ||
+                fail "${apps}: ${ORCHESTRATOR_APP}'s claude-orchestrator-github-app secret's ${key} isn't an" \
+                    "environment variable, e.g. \${GITHUB_CLAUDE_ORCHESTRATOR_APP_ID}"
+        done
+        # Each repository's namespace is a Claude agent runner set's
+        while read -r ns; do
+            [[ -n "${ns}" ]] || continue
+            NS="${ns}" CHART="${ARC_RUNNERS_CHART}" yq --exit-status '[.spec.defaultValues.apps // [] | .[] |
+                select((.name | test("^claude-")) and .namespace == strenv(NS) and
+                ([.releases // [] | .[] | select(.chart == strenv(CHART))] | length > 0))] | length > 0' \
+                "${apps}" > /dev/null ||
+                fail "${apps}: ${ORCHESTRATOR_APP}'s config.repositories names namespace ${ns}, which isn't a" \
+                    "Claude agent runner set's, a claude-* app's"
+        done < <(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP))] |
+            .[0].releases // [] | .[] | .values.config.repositories // [] | .[] | .namespace // ""' "${apps}")
+    fi
+
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\037' read -r release namespace enabled url; do
+        [[ -n "${release}" ]] || continue
+        if [[ -z "${orchestrator_ns}" ]]; then
+            [[ "${enabled}" != "true" ]] ||
+                fail "${apps}: ${release} sets sessionStore.enabled, but the cluster has no ${ORCHESTRATOR_APP} app"
+            continue
+        fi
+        if [[ "${enabled}" != "true" ]]; then
+            fail "${apps}: ${release} doesn't set sessionStore.enabled, the agent can't carry on its last run's" \
+                "conversation from the ${ORCHESTRATOR_APP} app's session store"
+            continue
+        fi
+        [[ "${url}" == "${want_url}" ]] ||
+            fail "${apps}: ${release}'s sessionStore.url, ${url}, isn't the ${ORCHESTRATOR_APP} app's Service, ${want_url}"
+        NS="${namespace}" APP="${ORCHESTRATOR_APP}" yq --exit-status '[.spec.defaultValues.apps[] |
+            select(.name == strenv(APP)) | .releases // [] | .[] | .values.config.repositories // [] | .[] |
+            select(.namespace == strenv(NS))] | length > 0' "${apps}" > /dev/null ||
+            fail "${apps}: ${release}'s namespace, ${namespace}, isn't in ${ORCHESTRATOR_APP}'s config.repositories," \
+                "its NetworkPolicy and token check won't let the agent reach the session store"
+    done < <(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^claude-")) | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART)) |
+        [$app.name + ", release " + .name, $app.namespace, (.values.sessionStore.enabled // false),
+            (.values.sessionStore.url // "" | tostring)] | @tsv' "${apps}" | tr '\t' '\037')
 }
 
 # millicores <CPU quantity>: the quantity in millicores, e.g. 25m is 25, 0.1 is 100 and 2 is 2000, or nothing when it
@@ -747,6 +831,20 @@ function release() {
                 fail "${apps}: ${app}, release ${name}: nothing is mounted at CLAUDE_AGENT_GRAFANA_CA_FILE, ${ca_file}"
         fi
     fi
+
+    # A release with the session store has its URL in the runner container and its token mounted
+    if [[ "$(yq -r '.sessionStore.enabled // false' "${dir}/values.yaml")" == "true" ]]; then
+        local store_url mount_path
+        store_url="$(yq -r '.sessionStore.url // ""' "${dir}/values.yaml")"
+        mount_path="$(yq -r ".sessionStore.mountPath // \"${SESSION_STORE_MOUNT_PATH}\"" "${dir}/values.yaml")"
+        [[ "$(yq -r '[.spec.containers[] | select(.name == "runner") | .env // [] | .[] |
+            select(.name == "CLAUDE_AGENT_SESSION_STORE_URL") | .value] | .[0] // ""' "${dir}/pod.yaml")" == "${store_url}" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container's CLAUDE_AGENT_SESSION_STORE_URL isn't" \
+                "sessionStore.url, ${store_url}"
+        [[ -n "$(MOUNT="${mount_path}" yq -r '.spec.containers[] | select(.name == "runner") | .volumeMounts // [] |
+            .[] | select(.mountPath == strenv(MOUNT)) | .name' "${dir}/pod.yaml")" ]] ||
+            fail "${apps}: ${app}, release ${name}: the session store's token isn't mounted at ${mount_path}"
+    fi
 }
 
 # source_repo <server> <org> <repository> <branch>: clones an app's source repository once, prints its directory
@@ -774,8 +872,13 @@ function source_release() {
     chart="$(yq -r "${prefix}.releases[${release_index}].chart" "${apps}")"
     server="$(yq -r "${prefix}.source.sourceGitServer // \"github.com\"" "${apps}")"
     org="$(yq -r "${prefix}.source.sourceGitHubOrg" "${apps}")"
-    repository="$(yq -r "${prefix}.source.sourceGitHubRepo" "${apps}")"
+    repository="$(yq -r "${prefix}.source.sourceGitHubRepo // \"\"" "${apps}")"
     branch="$(yq -r "${prefix}.source.sourceBranch // \"main\"" "${apps}")"
+    # No sourceGitHubRepo: the apps ResourceSet's default source, mac-k8s, read from MAC_K8S_DIR or cloned at MAC_K8S_REF
+    local default_source=false
+    if [[ -z "${repository}" ]]; then
+        default_source=true org="pc-dae-gitops" repository="mac-k8s" branch="${MAC_K8S_REF}"
+    fi
     dir="${work}/${app}-${name}"
     mkdir -p "${dir}"
     echo "--- ${apps}: ${app}, release ${name}, ${org}/${repository} ${branch} ${chart}"
@@ -797,7 +900,12 @@ function source_release() {
         fi
     done < <(grep -oE 'https?://[a-z0-9-]+\.[a-z0-9-]+\.svc[^" ]*' "${dir}/values.yaml" | sort -u || true)
 
-    if ! repo="$(source_repo "${server}" "${org}" "${repository}" "${branch}")" || [[ ! -d "${repo}/${chart#./}" ]]; then
+    if [[ "${default_source}" == "true" ]]; then
+        repo="$(mac_k8s)"
+    elif ! repo="$(source_repo "${server}" "${org}" "${repository}" "${branch}")"; then
+        repo=""
+    fi
+    if [[ -z "${repo}" || ! -d "${repo}/${chart#./}" ]]; then
         fail "${apps}: ${app}, release ${name}: no chart ${chart} in ${org}/${repository} ${branch}"
         return
     fi
@@ -941,6 +1049,7 @@ for apps in "${apps_files[@]}"; do
         cache "${apps}" "${cluster_config}"
         target_reader "${apps}" "${cluster_config}"
         claude_access "${apps}" "${cluster_config}"
+        session_store "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
         stdout_log "${apps}" "${cluster_config}"
         buildkit_limits "${apps}" "${cluster_config}"
@@ -959,7 +1068,7 @@ for apps in "${apps_files[@]}"; do
         for ((r = 0; r < release_count; r++)); do
             if [[ "$(yq -r ".spec.defaultValues.apps[${a}].releases[${r}].chart" "${apps}")" == "${ARC_RUNNERS_CHART}" ]]; then
                 release "${apps}" "${a}" "${r}" "${cluster_config}"
-            elif [[ -n "$(yq -r ".spec.defaultValues.apps[${a}].source.sourceGitHubRepo // \"\"" "${apps}")" ]]; then
+            else
                 source_release "${apps}" "${a}" "${r}" "${cluster_config}"
             fi
         done
