@@ -38,8 +38,11 @@
 #    names no other namespace. When rendered, its runner container has CLAUDE_AGENT_GRAFANA_URL, the secret in its
 #    envFrom, and a mount at CLAUDE_AGENT_GRAFANA_CA_FILE.
 #  - The Claude orchestration server and session store, the claude-orchestrator app, see pc-dae-gitops/mac-k8s's
-#    images/claude-orchestrator/README.md: only on kind clusters, kindCluster "true", and only one, as two servers would
-#    both nudge and merge. Its claude-orchestrator-github-app secret's github_app_id and github_app_private_key are
+#    images/claude-orchestrator/README.md: at most one in a cluster, and a server only manages the repositories whose
+#    RUNNER_PREFIX Actions variable names its cluster, as the runners do, so the kind and EKS clusters' servers never
+#    both nudge and merge: its config.runnerPrefix is local on a kind cluster, kindCluster "true", and on another the
+#    prefix every claude-* runnerScaleSetName starts with, e.g. aws, not local. When rendered, or with MAC_K8S_DIR set,
+#    mac-k8s's chart declares config.runnerPrefix, a server without it would manage every repository, pc-dae-gitops/mac-k8s#120. Its claude-orchestrator-github-app secret's github_app_id and github_app_private_key are
 #    environment variables, e.g. ${GITHUB_CLAUDE_ORCHESTRATOR_APP_ID}, each of its config.repositories' namespaces is a
 #    claude-* app's, the Claude agent runner sets', and on a cluster with it every claude-* app's arc-runners chart
 #    release sets sessionStore.enabled, its namespace is in config.repositories, whose namespaces the server's
@@ -361,25 +364,54 @@ function claude_access() {
     done
 }
 
-# session_store <apps.yaml> <cluster-config.yaml>: the claude-orchestrator app, only on a kind cluster and only one,
-# with its GitHub App from environment variables and its repositories' namespaces the claude-* apps', and the Claude
+# session_store <apps.yaml> <cluster-config.yaml>: the claude-orchestrator app, at most one in a cluster, its
+# config.runnerPrefix local on a kind cluster and its Claude agent runner sets' prefix on another, with its GitHub App from environment variables and its repositories' namespaces the claude-* apps', and the Claude
 # agent runner sets' sessionStore, on, at the server's Service, for exactly the namespaces it lets in, when the cluster
 # has it, otherwise off
 function session_store() {
-    local apps="$1" kind count orchestrator_ns want_url key value release namespace enabled url ns
+    local apps="$1" kind count orchestrator_ns want_url key value release namespace enabled url ns prefix name chart
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
     count="$(APP="${ORCHESTRATOR_APP}" yq '[.spec.defaultValues.apps // [] | .[] | select(.name == strenv(APP))] |
         length' "${apps}")"
     if [[ "${count}" -gt 1 ]]; then
-        fail "${apps}: ${count} ${ORCHESTRATOR_APP} apps, two servers would both nudge and merge"
-    fi
-    if [[ "${count}" -gt 0 && "${kind}" != "true" ]]; then
-        fail "${apps}: ${ORCHESTRATOR_APP} is only for the kind cluster, two servers would both nudge and merge"
+        fail "${apps}: ${count} ${ORCHESTRATOR_APP} apps, two servers in a cluster would both nudge and merge"
     fi
     orchestrator_ns=""
     if [[ "${count}" -gt 0 ]]; then
         orchestrator_ns="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] |
             select(.name == strenv(APP))] | .[0].namespace' "${apps}")"
+        # The RUNNER_PREFIX value whose repositories this cluster's server manages, so the kind and EKS clusters'
+        # servers never both manage one: local on a kind cluster, the prefix of the cluster's Claude agent runner sets
+        # on another, e.g. aws
+        prefix="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+            .releases // [] | .[] | .values.config.runnerPrefix // ""] | .[0] // "" | tostring' "${apps}")"
+        if [[ "${kind}" == "true" ]]; then
+            [[ "${prefix}" == "local" ]] ||
+                fail "${apps}: ${ORCHESTRATOR_APP}'s config.runnerPrefix is \"${prefix}\", not local, on a kind" \
+                    "cluster, its server must manage the repositories whose RUNNER_PREFIX is unset or local"
+        elif [[ ! "${prefix}" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ || "${prefix}" == "local" ]]; then
+            fail "${apps}: ${ORCHESTRATOR_APP}'s config.runnerPrefix is \"${prefix}\", on a cluster that isn't kind" \
+                "it must be the RUNNER_PREFIX that moves jobs to this cluster, e.g. aws, or it and the kind" \
+                "cluster's server would both nudge and merge"
+        else
+            while read -r name; do
+                [[ -z "${name}" || "${name}" == "${prefix}-"* ]] ||
+                    fail "${apps}: ${ORCHESTRATOR_APP}'s config.runnerPrefix is ${prefix}, but Claude agent runner" \
+                        "set ${name} doesn't start with ${prefix}-, RUNNER_PREFIX ${prefix} doesn't move jobs here"
+            done < <(CHART="${ARC_RUNNERS_CHART}" yq -r '.spec.defaultValues.apps // [] | .[] |
+                select(.name | test("^claude-")) | .releases // [] | .[] | select(.chart == strenv(CHART)) |
+                .values.runnerScaleSetName // ""' "${apps}")
+        fi
+        # A server that doesn't know runnerPrefix would manage every repository, whatever RUNNER_PREFIX says
+        if [[ "${render}" == "true" || -n "${MAC_K8S_DIR:-}" ]]; then
+            chart="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+                .releases // [] | .[] | .chart] | .[0] // ""' "${apps}")"
+            if [[ -f "$(mac_k8s)/${chart}/values.yaml" ]]; then
+                yq --exit-status '.config | has("runnerPrefix")' "$(mac_k8s)/${chart}/values.yaml" > /dev/null ||
+                    fail "${apps}: mac-k8s's ${chart} at ${MAC_K8S_DIR:-${MAC_K8S_REF}} has no config.runnerPrefix, its" \
+                        "server would manage every repository, whatever RUNNER_PREFIX says, see pc-dae-gitops/mac-k8s#120"
+            fi
+        fi
         want_url="http://${ORCHESTRATOR_APP}.${orchestrator_ns}.svc:${ORCHESTRATOR_PORT}"
         for key in github_app_id github_app_private_key; do
             value="$(APP="${ORCHESTRATOR_APP}" KEY="${key}" yq -r '[.spec.defaultValues.apps[] |

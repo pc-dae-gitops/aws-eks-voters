@@ -11,8 +11,9 @@
 # kind that prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a Claude agent
 # runner set without the Grafana Viewer token, CLAUDE_AGENT_GRAFANA_URL, the CA for Grafana's ingress, on a kind cluster
 # targetReader, or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces,
-# an EKS config naming a namespace without a claude-* app, a claude-orchestrator app on a cluster that isn't kind, two of
-# them, one with a GitHub App ID that isn't an environment variable or a repository in a namespace that isn't a Claude
+# an EKS config naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one
+# other than local on a kind cluster, or other than its Claude agent runner sets' prefix on a cluster that isn't kind,
+# or with a mac-k8s chart that doesn't declare it, two of them, one with a GitHub App ID that isn't an environment variable or a repository in a namespace that isn't a Claude
 # agent runner set's, a Claude agent runner set without sessionStore, with another sessionStore.url or a namespace the
 # orchestrator doesn't let in, on a cluster with the orchestrator, or with sessionStore on one without it, a distributed
 # Loki on a
@@ -574,10 +575,12 @@ if [[ "$(grep -c '^#' "${work}/restored-buildkit/apps/inputs/apps.yaml")" -lt 5 
     failures=$((failures + 1))
 fi
 
-# The claude-orchestrator app and the Claude agent runner sets' sessionStore, on samples made from the kind cluster's
-# apps: only on a kind cluster, only one, its GitHub App from environment variables, its repositories the claude-* apps'
+# The claude-orchestrator app and the Claude agent runner sets' sessionStore, on samples made from the kind and EKS
+# clusters' apps: at most one in a cluster, runnerPrefix local on a kind cluster and the Claude agent runner sets'
+# prefix, aws, on the EKS cluster, mac-k8s's chart declaring it, its GitHub App from environment variables, its repositories the claude-* apps'
 # namespaces, and each claude-* runner set with sessionStore on, at its Service, in its repositories, or off without it
 LOCAL_APPS="${ROOT_DIR}/local-cluster/apps/inputs/apps.yaml"
+TARGET_APPS="${ROOT_DIR}/target-cluster/apps/inputs/apps.yaml"
 ORCHESTRATOR='.spec.defaultValues.apps[] | select(.name == "claude-orchestrator")'
 VOTERS_RUNNER='.spec.defaultValues.apps[] | select(.name == "claude-pc-dae-voters-voters") | .releases[0].values'
 ONLY_ORCHESTRATOR='.spec.defaultValues.apps |= map(select(.name == "claude-orchestrator")) |
@@ -586,8 +589,37 @@ expect pass "the kind cluster's claude-orchestrator and session store" "${ROOT_D
     "$(cluster orchestrator < "${LOCAL_APPS}")"
 expect pass "a claude-orchestrator app alone on a kind cluster" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(yq "${ONLY_ORCHESTRATOR}" "${LOCAL_APPS}" | cluster orchestrator-alone)"
-expect fail "a claude-orchestrator app on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(yq "${ONLY_ORCHESTRATOR}" "${LOCAL_APPS}" | cluster orchestrator-eks "" false)"
+expect pass "the EKS cluster's claude-orchestrator and session store" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(cluster orchestrator-eks "" false < "${TARGET_APPS}")"
+expect fail "a claude-orchestrator app with runnerPrefix local on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "${ONLY_ORCHESTRATOR}" "${LOCAL_APPS}" | cluster orchestrator-eks-local "" false)"
+expect fail "a claude-orchestrator app without runnerPrefix on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config) |= del(.runnerPrefix)" "${TARGET_APPS}" |
+        cluster orchestrator-eks-no-prefix "" false)"
+expect fail "a claude-orchestrator app whose runnerPrefix isn't its Claude agent runner sets' prefix" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.runnerPrefix) = \"gcp\"" "${TARGET_APPS}" |
+        cluster orchestrator-eks-other-prefix "" false)"
+expect fail "a claude-orchestrator app with runnerPrefix aws on a kind cluster" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.runnerPrefix) = \"aws\"" "${LOCAL_APPS}" |
+        cluster orchestrator-kind-aws)"
+expect fail "a claude-orchestrator app without runnerPrefix on a kind cluster" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config) |= del(.runnerPrefix)" "${LOCAL_APPS}" |
+        cluster orchestrator-kind-no-prefix)"
+# mac-k8s's chart must declare config.runnerPrefix, a server without it would manage every repository
+mkdir -p "${work}/mac-k8s-new/local-cluster/apps/claude-orchestrator/chart" \
+    "${work}/mac-k8s-old/local-cluster/apps/claude-orchestrator/chart"
+printf 'config:\n  dryRun: true\n  runnerPrefix: local\n' \
+    > "${work}/mac-k8s-new/local-cluster/apps/claude-orchestrator/chart/values.yaml"
+printf 'config:\n  dryRun: true\n' > "${work}/mac-k8s-old/local-cluster/apps/claude-orchestrator/chart/values.yaml"
+expect pass "claude-orchestrator with a mac-k8s chart that declares config.runnerPrefix" \
+    env MAC_K8S_DIR="${work}/mac-k8s-new" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(cluster orchestrator-eks-new-chart "" false < "${TARGET_APPS}")"
+expect fail "claude-orchestrator with a mac-k8s chart that doesn't declare config.runnerPrefix" \
+    env MAC_K8S_DIR="${work}/mac-k8s-old" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(cluster orchestrator-eks-old-chart "" false < "${TARGET_APPS}")"
 expect fail "two claude-orchestrator apps" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(yq "${ONLY_ORCHESTRATOR} | .spec.defaultValues.apps += .spec.defaultValues.apps" "${LOCAL_APPS}" |
         cluster orchestrator-two)"
