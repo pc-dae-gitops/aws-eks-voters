@@ -548,9 +548,9 @@ spec:
               githubConfigSecret: pc-dae-observability-claude-gha
               runnerScaleSetName: claude-pc-dae-observability
               minRunners: 0
-              # One at a time: a Claude runner requests 3Gi with its BuildKit sidecar, and two for one repository
-              # took the node's memory the CI and CD runners they wait for need
-              maxRunners: 1
+              # Two, not one: the authorise job and the agent job both run here, and with a maximum of one GitHub
+              # did not offer the agent job while the authorise job's runner was still registered, so it stayed queued
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -657,9 +657,9 @@ spec:
               githubConfigSecret: pc-dae-voters-voters-claude-gha
               runnerScaleSetName: claude-pc-dae-voters-voters
               minRunners: 0
-              # One at a time: a Claude runner requests 3Gi with its BuildKit sidecar, and two for one repository
-              # took the node's memory the CI and CD runners they wait for need
-              maxRunners: 1
+              # Two, not one: the authorise job and the agent job both run here, and with a maximum of one GitHub
+              # did not offer the agent job while the authorise job's runner was still registered, so it stayed queued
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -766,9 +766,9 @@ spec:
               githubConfigSecret: pc-dae-gitops-mac-k8s-claude-gha
               runnerScaleSetName: claude-pc-dae-gitops-mac-k8s
               minRunners: 0
-              # One at a time: a Claude runner requests 3Gi with its BuildKit sidecar, and two for one repository
-              # took the node's memory the CI and CD runners they wait for need
-              maxRunners: 1
+              # Two, not one: the authorise job and the agent job both run here, and with a maximum of one GitHub
+              # did not offer the agent job while the authorise job's runner was still registered, so it stayed queued
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
@@ -875,9 +875,9 @@ spec:
               githubConfigSecret: pc-dae-gitops-aws-eks-voters-claude-gha
               runnerScaleSetName: claude-pc-dae-gitops-aws-eks-voters
               minRunners: 0
-              # One at a time: a Claude runner requests 3Gi with its BuildKit sidecar, and two for one repository
-              # took the node's memory the CI and CD runners they wait for need
-              maxRunners: 1
+              # Two, not one: the authorise job and the agent job both run here, and with a maximum of one GitHub
+              # did not offer the agent job while the authorise job's runner was still registered, so it stayed queued
+              maxRunners: 2
               region: local
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
