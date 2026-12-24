@@ -308,8 +308,7 @@ spec:
               # .github/workflows/alerts.yaml turns into issues for the Claude agent, see the observability
               # repository's grafana/README.md and mac-k8s's alerts/README.md. The token is the pc-dae-claude-mon App's,
               # limited to Contents write on this repository and refreshed every 30 minutes, it needs External Secrets
-              # Operator v0.10 or later. Only this cluster runs Grafana, add k8s-paul-carlton-pauls-macbook-air to
-              # clusters if the kind cluster's telemetry is sent here
+              # Operator v0.10 or later. The kind cluster's grafana app alerts on its own telemetry the same way
               alerting:
                 github:
                   enabled: true
