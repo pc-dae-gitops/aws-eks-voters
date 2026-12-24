@@ -690,6 +690,11 @@ spec:
                     value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
+              # The Claude agent's session store, this cluster's claude-orchestrator app, so a run carries on its last
+              # run's conversation, see the arc-runners chart's sessionStore. Until it answers, the agent starts a new one
+              sessionStore:
+                enabled: true
+                url: http://claude-orchestrator.claude-orchestrator.svc:8080
 
       - name: claude-pc-dae-voters-voters
         namespace: claude-pc-dae-voters-voters
@@ -778,6 +783,11 @@ spec:
                     value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
+              # The Claude agent's session store, this cluster's claude-orchestrator app, so a run carries on its last
+              # run's conversation, see the arc-runners chart's sessionStore. Until it answers, the agent starts a new one
+              sessionStore:
+                enabled: true
+                url: http://claude-orchestrator.claude-orchestrator.svc:8080
 
       - name: claude-pc-dae-gitops-mac-k8s
         namespace: claude-pc-dae-gitops-mac-k8s
@@ -866,6 +876,11 @@ spec:
                     value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
+              # The Claude agent's session store, this cluster's claude-orchestrator app, so a run carries on its last
+              # run's conversation, see the arc-runners chart's sessionStore. Until it answers, the agent starts a new one
+              sessionStore:
+                enabled: true
+                url: http://claude-orchestrator.claude-orchestrator.svc:8080
 
       - name: claude-pc-dae-gitops-aws-eks-voters
         namespace: claude-pc-dae-gitops-aws-eks-voters
@@ -954,6 +969,50 @@ spec:
                     value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
+              # The Claude agent's session store, this cluster's claude-orchestrator app, so a run carries on its last
+              # run's conversation, see the arc-runners chart's sessionStore. Until it answers, the agent starts a new one
+              sessionStore:
+                enabled: true
+                url: http://claude-orchestrator.claude-orchestrator.svc:8080
+
+      # The Claude orchestration server and session store, see images/claude-orchestrator/README.md in
+      # pc-dae-gitops/mac-k8s, beside the kind cluster's. Each manages only the repositories whose RUNNER_PREFIX Actions
+      # variable, the repository's or else its organisation's, names its cluster, as the runners do, so they never both
+      # nudge and merge: this one those whose RUNNER_PREFIX is aws, runnerPrefix aws, which setup.sh --target eks sets
+      # on the organisations once this cluster's Claude agent runners are ready, and eks-teardown.sh removes. Its session
+      # store serves only this cluster's aws-claude-* runners, a run after a switch starts a new conversation. Its GitHub
+      # App, the kind cluster's, GITHUB_CLAUDE_ORCHESTRATOR_APP_ID and GITHUB_CLAUDE_ORCHESTRATOR_APP_PRIVATE_KEY in your
+      # bash profile, deploy-apps.sh writes them to this cluster's Vault. It starts in dry-run mode, read its log,
+      # kubectl logs -n claude-orchestrator claude-orchestrator-0, before setting dryRun: false. Set a repository's
+      # merge: true only once its claude.yaml passes merge-on-approval: false, and the same in both clusters' apps
+      - name: claude-orchestrator
+        namespace: claude-orchestrator
+        source:
+          sourceSecret: gitops-read
+        secrets:
+          claude-orchestrator-github-app:
+            github_app_id: ${GITHUB_CLAUDE_ORCHESTRATOR_APP_ID}
+            github_app_private_key: ${GITHUB_CLAUDE_ORCHESTRATOR_APP_PRIVATE_KEY}
+          gitops-read:
+            username: git
+            password: ${GITHUB_TOKEN_GITOPS_READ}
+        releases:
+          - name: claude-orchestrator
+            chart: ./local-cluster/apps/claude-orchestrator/chart
+            values:
+              storageClass: ${storageClass}
+              config:
+                dryRun: true
+                runnerPrefix: aws
+                repositories:
+                  - repo: pc-dae/observability
+                    namespace: claude-pc-dae-observability
+                  - repo: pc-dae-voters/voters
+                    namespace: claude-pc-dae-voters-voters
+                  - repo: pc-dae-gitops/mac-k8s
+                    namespace: claude-pc-dae-gitops-mac-k8s
+                  - repo: pc-dae-gitops/aws-eks-voters
+                    namespace: claude-pc-dae-gitops-aws-eks-voters
 
       # CD runners, one runner scale set per repository, aws-cd-<owner>-<repository>, beside the kind cluster's
       # cd-<owner>-<repository>, for the repository's cd.yaml to publish from. Its publish job's runs-on names the kind
