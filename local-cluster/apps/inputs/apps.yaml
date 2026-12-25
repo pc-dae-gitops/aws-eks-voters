@@ -282,10 +282,17 @@ spec:
                 # full volumes and missing metrics, and the Flux rules, FluxReconciliationFailure and
                 # FluxReconciliationStuck, on kube-state-metrics' gotk_resource_info, see the observability repository's
                 # grafana/README.md's Alert rules. They query VictoriaMetrics, datasources.default, and Loki, and keep
-                # the cluster label, so the policy above sends them here. The logs and resource rules' thresholds are
-                # the chart's defaults, set alerting.rules.logs and alerting.rules.resources to tune them
+                # the cluster label, so the policy above sends them here. The logs rules' thresholds and the other
+                # resource rules' are the chart's defaults, set alerting.rules.logs and alerting.rules.resources to tune
+                # them
                 rules:
                   enabled: true
+                  resources:
+                    # KubeNodeMemoryHigh, % of the node's memory in use, for for. The single kind node normally runs at
+                    # over 80%, so the chart's 70% would fire all the time, aws-eks-voters#156
+                    nodeMemory:
+                      percent: 90
+                      for: 1m
               # The victoria-metrics app's VMSingle and the loki app's monolithic Loki
               datasources:
                 default: victoriametrics
