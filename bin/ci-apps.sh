@@ -100,7 +100,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.14
+# Version: 1.15
 
 set -euo pipefail
 
@@ -180,7 +180,8 @@ sys.stdout.write(text)
 }
 
 # policy <apps.yaml>: the apps, other than cd-*, that have the Docker Hub credentials, the apps, other than cd-* and
-# claude-*, that set BuildKit, and the claude-* apps' arc-runners releases that don't
+# claude-*, that set BuildKit, the claude-* apps' arc-runners releases that don't set runner.resources, and the
+# observability grafana releases that don't turn on alerting.github and alerting.rules
 function policy() {
     local apps="$1" offenders
     offenders="$(yq -r '
@@ -255,6 +256,20 @@ function policy() {
         [[ -n "${app}" ]] || continue
         fail "${apps}: ${app} doesn't set runner.resources' cpu and memory requests and limits, the chart's default" \
             "limits, 2 CPUs and 4Gi, are too small for the Claude agent's builds"
+    done <<<"${offenders}"
+
+    # Every cluster's Grafana, the observability repository's ./grafana/grafana chart, sends its alerts here, so a
+    # Kubernetes or Flux problem on either cluster raises an alert issue, see the README's Alerts, aws-eks-voters#156
+    # shellcheck disable=SC2016 # $app is a yq variable
+    offenders="$(yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select((.chart // "") | sub("/$"; "") | test("(^|/)grafana/grafana$")) |
+        select((.values.alerting.github.enabled // false) != true or (.values.alerting.rules.enabled // false) != true) |
+        $app.name + ", release " + .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} doesn't turn on both alerting.github.enabled and alerting.rules.enabled, so the" \
+            "cluster's alerts wouldn't raise issues on this repository"
     done <<<"${offenders}"
 }
 

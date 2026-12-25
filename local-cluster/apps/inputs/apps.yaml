@@ -247,10 +247,52 @@ spec:
           grafana-admin:  # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
             admin-user: admin
             admin-password: ${GRAFANA_ADMIN_PASSWORD}
+          # The pc-dae-claude-mon App's private key, set GITHUB_CLAUDE_MON_APP_PRIVATE_KEY in your bash profile. The
+          # chart's External Secrets GithubAccessToken generator mints the App's installation tokens with it, for the
+          # GitHub alert contact point below
+          github-alerts-app:
+            private-key: ${GITHUB_CLAUDE_MON_APP_PRIVATE_KEY}
         releases:
           - name: grafana
             chart: ./grafana/grafana
             values:
+              # Sends this cluster's alerts to this repository as repository_dispatch events, which its
+              # .github/workflows/alerts.yaml turns into issues for the Claude agent, as the EKS cluster's grafana app
+              # does, see the observability repository's grafana/README.md and mac-k8s's alerts/README.md. The token is
+              # the pc-dae-claude-mon App's, limited to Contents write on this repository and refreshed every 30 minutes
+              alerting:
+                github:
+                  enabled: true
+                  app:
+                    enabled: true
+                    # The pc-dae-claude-mon App's App ID and installation ID on pc-dae-gitops, from cluster-config. The
+                    # chart doesn't render while they aren't numbers
+                    appId: "${claudeMonAppId}"
+                    installationId: "${claudeMonAppInstallId}"
+                    privateKeySecret:
+                      name: github-alerts-app
+                      key: private-key
+                  repositories:
+                    - name: ${GitHubRepo}
+                      repository: ${GitHubOrg}/${GitHubRepo}
+                      clusters:
+                        - ${clusterName}
+                  default: ${GitHubRepo}
+                # Grafana-managed alert rules: the Kubernetes rules, crash loops, unready pods and nodes, failed Jobs,
+                # full volumes and missing metrics, and the Flux rules, FluxReconciliationFailure and
+                # FluxReconciliationStuck, on kube-state-metrics' gotk_resource_info, see the observability repository's
+                # grafana/README.md's Alert rules. They query VictoriaMetrics, datasources.default, and Loki, and keep
+                # the cluster label, so the policy above sends them here. The logs rules' thresholds and the other
+                # resource rules' are the chart's defaults, set alerting.rules.logs and alerting.rules.resources to tune
+                # them
+                rules:
+                  enabled: true
+                  resources:
+                    # KubeNodeMemoryHigh, % of the node's memory in use, for for. The single kind node normally runs at
+                    # over 80%, so the chart's 70% would fire all the time, aws-eks-voters#156
+                    nodeMemory:
+                      percent: 90
+                      for: 1m
               # The victoria-metrics app's VMSingle and the loki app's monolithic Loki
               datasources:
                 default: victoriametrics

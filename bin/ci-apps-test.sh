@@ -542,6 +542,55 @@ if ! grep -q "loki.no-such-namespace.svc:3100 is in namespace no-such-namespace,
     failures=$((failures + 1))
 fi
 
+# The observability grafana release must turn on alerting.github and alerting.rules, so the cluster's alerts raise
+# issues here
+# grafana_app <alerting values>: an apps.yaml with the observability grafana app and those values
+function grafana_app() {
+    cat <<APPS
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: grafana
+        namespace: grafana
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: example
+          sourceGitHubRepo: observability
+        releases:
+          - name: grafana
+            chart: ./grafana/grafana
+            values:
+$1
+APPS
+}
+GRAFANA_GITHUB='              alerting:
+                github:
+                  enabled: true'
+GRAFANA_RULES='                rules:
+                  enabled: true'
+expect pass "a grafana release with GitHub alerting and alert rules" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(grafana_app "${GRAFANA_GITHUB}
+${GRAFANA_RULES}" | cluster grafana-alerting)"
+expect fail "a grafana release without alerting" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(grafana_app '              datasources: {}' | cluster grafana-no-alerting)"
+if ! grep -q "grafana, release grafana doesn't turn on both alerting.github.enabled and alerting.rules.enabled" \
+    "${work}/output"; then
+    echo "FAIL: a grafana release without alerting: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a grafana release with GitHub alerting but no alert rules" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(grafana_app "${GRAFANA_GITHUB}" | cluster grafana-no-rules)"
+expect fail "a grafana release with alert rules but no GitHub alerting" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(grafana_app "              alerting:
+${GRAFANA_RULES}" | cluster grafana-no-github)"
+
 # bin/ci-apps-restored.sh: the commented out apps, restored, with the policy checks only, which need no network
 # commented <app line>...: an apps.yaml with "apps: []" and a commented out list
 function commented() {
