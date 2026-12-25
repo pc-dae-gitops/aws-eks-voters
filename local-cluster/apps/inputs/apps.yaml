@@ -1026,8 +1026,9 @@ spec:
       # local. It can stay running while setup.sh --target eks sets RUNNER_PREFIX aws, it then leaves them to the EKS
       # cluster's, and serves only this cluster's runners' sessions. Its GitHub App's ID and private key, GITHUB_CLAUDE_ORCHESTRATOR_APP_ID and
       # GITHUB_CLAUDE_ORCHESTRATOR_APP_PRIVATE_KEY, are set in your bash profile, deploy-apps.sh writes them to Vault, no
-      # installation IDs are needed. It starts in dry-run mode, read its log, kubectl logs -n claude-orchestrator
-      # claude-orchestrator-0, before setting dryRun: false. Set a repository's merge: true only once its claude.yaml
+      # installation IDs are needed. It ran in dry-run mode first, its log, kubectl logs -n claude-orchestrator
+      # claude-orchestrator-0, showed it managing each repository, so dryRun is false and it acts, issue #159. Set dryRun:
+      # true to make it only log what it would do again. Set a repository's merge: true only once its claude.yaml
       # passes merge-on-approval: false. Its NetworkPolicy lets only the repositories' namespaces, the claude-* apps',
       # reach the session store, whose URL their releases' sessionStore.url gives
       - name: claude-orchestrator
@@ -1047,7 +1048,7 @@ spec:
             values:
               storageClass: ${storageClass}
               config:
-                dryRun: true
+                dryRun: false
                 runnerPrefix: local
                 repositories:
                   - repo: pc-dae/observability

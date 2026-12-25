@@ -657,6 +657,16 @@ expect fail "a claude-orchestrator app with runnerPrefix aws on a kind cluster" 
 expect fail "a claude-orchestrator app without runnerPrefix on a kind cluster" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config) |= del(.runnerPrefix)" "${LOCAL_APPS}" |
         cluster orchestrator-kind-no-prefix)"
+# config.dryRun, when set, must be a boolean, the kind cluster's is false, so its server acts
+[[ "$(yq "${ORCHESTRATOR} | .releases[0].values.config.dryRun" "${LOCAL_APPS}")" == "false" ]] ||
+    { echo "FAIL: the kind cluster's claude-orchestrator isn't active, config.dryRun isn't false" >&2; failures=$((failures + 1)); }
+expect pass "a claude-orchestrator app with dryRun true" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.dryRun) = true" "${LOCAL_APPS}" | cluster orchestrator-dry-run)"
+expect pass "a claude-orchestrator app without dryRun" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config) |= del(.dryRun)" "${LOCAL_APPS}" | cluster orchestrator-no-dry-run)"
+expect fail "a claude-orchestrator app whose dryRun is the string \"false\"" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.dryRun) = \"false\"" "${LOCAL_APPS}" |
+        cluster orchestrator-dry-run-string)"
 # mac-k8s's chart must declare config.runnerPrefix, a server without it would manage every repository
 mkdir -p "${work}/mac-k8s-new/local-cluster/apps/claude-orchestrator/chart" \
     "${work}/mac-k8s-old/local-cluster/apps/claude-orchestrator/chart"
