@@ -219,6 +219,15 @@ spec:
             values:
               # A single binary Loki, loki.loki.svc:3100, filesystem storage, 7 days' retention on a 10Gi volume
               mode: monolithic
+              # The chart's default is 256Mi and 1Gi. Loki uses about 500Mi, and up to 850Mi after the Mac wakes,
+              # while it ingests the logs the collectors queued, which fired KubeContainerMemoryHigh, above 70% of
+              # the limit, see #165 and the Memory section of README.md
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 512Mi
+                limits:
+                  memory: 1536Mi
               loki:
                 ingress:
                   enabled: true  # Loki has no UI, / redirects to /services which lists the state of the Loki components
