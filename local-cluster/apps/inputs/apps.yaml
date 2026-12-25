@@ -1057,8 +1057,11 @@ spec:
                     namespace: claude-pc-dae-voters-voters
                   - repo: pc-dae-gitops/mac-k8s
                     namespace: claude-pc-dae-gitops-mac-k8s
+                  # The server, not the agent's merge job, merges its approved pull requests: its claude.yaml passes
+                  # merge-on-approval: false. Set merge the same in both clusters, bin/ci-orchestrator-merge.sh checks it
                   - repo: pc-dae-gitops/aws-eks-voters
                     namespace: claude-pc-dae-gitops-aws-eks-voters
+                    merge: true
 
       # CD runners, one runner scale set per repository, cd-<owner>-<repository>, for the repository's cd.yaml to run on.
       # Only they get the write-scoped Docker Hub token, to push images to docker.io, so the Claude agent runners and the

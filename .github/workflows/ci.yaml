@@ -67,6 +67,9 @@ jobs:
       - run: bin/ci-tools.sh envsubst
       - run: PATH="${HOME}/.local/bin:${PATH}" bin/ci-kind-config.sh
       - run: bin/ci-local-memory.sh
+      # The Claude orchestration server merges only for repositories whose claude.yaml turns the agent's merge job off,
+      # and this repository's merge job is only off when the server merges for it
+      - run: bin/ci-orchestrator-merge.sh
 
   workflows:
     needs: changes
@@ -79,6 +82,8 @@ jobs:
         run: PATH="${HOME}/.local/bin:${PATH}" actionlint
       - name: Every job's runs-on follows RUNNER_PREFIX
         run: bin/ci-runs-on-test.sh
+      - name: claude.yaml's merge-on-approval matches the Claude orchestration server's merge
+        run: bin/ci-orchestrator-merge.sh
 
   markdown:
     needs: changes
@@ -111,3 +116,5 @@ jobs:
         run: PATH="${HOME}/.local/bin:${PATH}" bin/ci-kind-config-test.sh
       - name: Test bin/ci-local-memory.sh
         run: bin/ci-local-memory-test.sh
+      - name: Test bin/ci-orchestrator-merge.sh
+        run: bin/ci-orchestrator-merge-test.sh

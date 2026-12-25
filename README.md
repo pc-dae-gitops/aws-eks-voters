@@ -233,7 +233,7 @@ Both clusters run the Claude orchestration server and session store, the `claude
 
 - Create a GitHub App, e.g. `pc-dae-claude-orchestrator`, with no webhook, and the Repository permissions Actions, Contents, Issues and Pull requests read and write, and Checks, Metadata and Variables read, Variables to read `RUNNER_PREFIX`. Both clusters' servers use the same App. Install it on the repositories in `config.repositories`. No installation IDs are needed, the server looks each repository's installation up with the App's JWT.
 - Set `GITHUB_CLAUDE_ORCHESTRATOR_APP_ID` and `GITHUB_CLAUDE_ORCHESTRATOR_APP_PRIVATE_KEY` in your bash profile, see [Secrets](#secrets), and run `deploy-apps.sh`, which writes them to each cluster's Vault, as the app's `claude-orchestrator-github-app` secret, and fails while they aren't set.
-- It starts with `dryRun: true`, logging what it would do. Read its log, `kubectl logs -n claude-orchestrator claude-orchestrator-0`, before setting `dryRun: false`. Set a repository's `merge: true` only once its `claude.yaml` passes `merge-on-approval: false`, so the server and the agent's merge job never both merge, and set it the same in both clusters' apps.
+- It started with `dryRun: true`, logging what it would do, and now runs with `dryRun: false`, the kind cluster's from issue #159 and the EKS cluster's from issue #167. Read its log with `kubectl logs -n claude-orchestrator claude-orchestrator-0`. Set a repository's `merge: true` only once its `claude.yaml` passes `merge-on-approval: false`, so the server and the agent's merge job never both merge, and set it the same in both clusters' apps, `bin/ci-orchestrator-merge.sh` checks both. This repository has switched: its `claude.yaml` passes `merge-on-approval: false` and both servers have `merge: true` for it. To roll a repository back, set `merge: false` first, then remove `merge-on-approval: false`.
 
 ### Voters application
 
@@ -302,11 +302,12 @@ The CI workflow, `.github/workflows/ci.yaml`, runs on pull requests and pushes t
 | Every arc-runners release's `runnerScaleSetName`, in both clusters' apps, including the commented out ones, is unique, as GitHub registers a scale set by name, e.g. the kind cluster's `claude-*` and the EKS cluster's `aws-claude-*`. Every kind cluster scale set has an `aws-` one on the EKS cluster, as `RUNNER_PREFIX` `aws` moves every job to the prefixed scale sets, e.g. the alerts workflow's `alert-issues` job to `aws-pc-dae-gitops-aws-eks-voters-runners`, and a job for one that doesn't exist waits until it times out | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-runner-scale-sets.sh` |
 | Every arc-runners release, in both clusters' apps, including the commented out ones, uses the same `paulcarltondae/arc-runner` tag, so every runner scale set runs the latest image mac-k8s publishes, and that tag is published on Docker Hub, so the scale sets' pods can pull it | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-runner-image.sh` |
 | Every image a pc-dae-voters/voters app deploys at its `votersImageTag`, `${votersRegistry}/<image>:${votersImageTag}` in the app's `sourcePath`, rendered with `kubectl kustomize` from its `sourceBranch`, is published on Docker Hub, so `votersImageTag` is only raised once the voters repository's CD has pushed that release. A `votersRegistry` that isn't Docker Hub, `docker.io/<account>`, is skipped | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml` changes | `bin/ci-voters-images.sh` |
+| A repository with `merge: true` in a `claude-orchestrator` app's `config.repositories` passes `merge-on-approval: false` to mac-k8s's `claude-agent.yaml` in its `.github/workflows/claude.yaml` on `main`, read from raw.githubusercontent.com, so the server and the agent's merge job never both merge. Its `merge` is the same in both clusters' apps, and a server with a `merge: true` repository has `dryRun: false`. This repository's own `claude.yaml`, from the checkout, only passes `merge-on-approval: false` when the server has `merge: true` for it, otherwise nothing would merge its pull requests. Another repository that passes it before `merge: true` is set here is a warning, as it switches over first | An `apps/inputs/apps.yaml`, `flux/cluster-config.yaml` or `local-cluster/flux/eks-config.yaml` changes, or `.github/workflows` | `bin/ci-orchestrator-merge.sh` |
 | `actionlint`. Every job's `runs-on`, evaluated with GitHub's own expression evaluator, `@actions/expressions`, is one of `.github/actionlint.yaml`'s labels with `RUNNER_PREFIX` unset, empty or `local`, and `<prefix>-` that label with `RUNNER_PREFIX` set, e.g. `aws` | `.github/workflows`, `.github/actionlint.yaml` or `bin/ci-runs-on` changes | `bin/ci-runs-on-test.sh` |
 | `markdownlint-cli2`, with the rules in `.markdownlint-cli2.yaml` | A Markdown file changes | |
 | The kind cluster's configuration, `resources/kind.yaml`, rendered as mac-k8s's `kind-cluster.sh` does, with the extras `.envrc`'s `KIND_EXTRAS` lists, only uses variables `kind-cluster.sh` sets. It has one node, a control-plane, labelled `ingress-ready`, which maps ports 80 and 443 and mounts `/var/local-path-provisioner`, and `/var/local-host-data` with the `host-data` extra. Its KubeletConfiguration patches set `systemReserved.memory` and all of `evictionHard`'s thresholds, as setting it replaces kind's. See [Memory](#memory) | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml`, `resources/kind.yaml`, `resources/kind-extras` or `.envrc` changes | `bin/ci-kind-config.sh` |
 | The kind cluster's apps, rendered with `bin/ci-apps.sh` and, for the Kustomize apps, e.g. voters, `kubectl kustomize`, fit in the node's allocatable memory: a 16GB Docker VM, `LOCAL_DOCKER_MEMORY`, less `resources/kind.yaml`'s `systemReserved` and `evictionHard` memory. This covers the pods that always run, the runner scale sets' listeners and a `LOCAL_CORE_MEMORY` estimate for mac-k8s's apps, with one CI, one Claude agent and one CD runner. Every runner pod requests and limits its memory. It prints each pod's requests and limits. See [Memory](#memory) | An `apps/inputs/apps.yaml` or `flux/cluster-config.yaml`, `resources/kind.yaml`, `resources/kind-extras` or `.envrc` changes | `bin/ci-local-memory.sh` |
-| `shellcheck` and the scripts' tests | `bin/ci-*.sh` changes | `bin/ci-changes-test.sh`, `bin/ci-apps-test.sh`, `bin/ci-runner-image-test.sh`, `bin/ci-voters-images-test.sh`, `bin/ci-kind-config-test.sh`, `bin/ci-local-memory-test.sh` |
+| `shellcheck` and the scripts' tests | `bin/ci-*.sh` changes | `bin/ci-changes-test.sh`, `bin/ci-apps-test.sh`, `bin/ci-runner-image-test.sh`, `bin/ci-voters-images-test.sh`, `bin/ci-kind-config-test.sh`, `bin/ci-local-memory-test.sh`, `bin/ci-orchestrator-merge-test.sh` |
 
 Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`, they need `helm`, `yq`, `jq`, `python3`, `npm`, `kubectl` and `git`, and install the other tools they use into `~/.local/bin` with `bin/ci-tools.sh`, e.g. a8m's `envsubst` for `bin/ci-kind-config.sh`.
 
@@ -314,23 +315,24 @@ Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`,
 
 | Field | Value |
 | --- | --- |
-| AI Involvement | Edited: the Claude agent edits this README in its pull requests, e.g. the Claude orchestration server's section for issue #153 |
+| AI Involvement | Edited: the Claude agent edits this README in its pull requests, e.g. the Claude orchestration server's section for issues #153 and #167 |
 | AI Model | Claude Opus 5.5 (`claude-opus-5-5`) |
 | AI Platform | Claude Code, through the Claude agent's GitHub Actions workflow |
 | Human Accountable | Paul Carlton |
-| Date of Generation | 23 December 2026 |
-| Document Status | Draft v0.1 |
+| Date of Generation | 23 December 2026, updated 25 December 2026 |
+| Document Status | Draft v0.2 |
 | Review Status | Unreviewed AI output |
 | Classification | Internal |
 | Intended Audience and Distribution Scope | The maintainers of pc-dae-gitops/aws-eks-voters and its related repositories |
 | Personal Data | No |
-| Known Limitations | The Claude orchestration server's section describes a server change, pc-dae-gitops/mac-k8s#120, that hasn't been made yet, and neither cluster runs the server yet |
+| Known Limitations | The kind cluster's Claude orchestration server ran only in dry run before issue #167, and logged no actions, so its nudges, reruns and merges are first exercised with `dryRun: false`. The EKS cluster's server is configured the same but wasn't reachable to check. The other three repositories still merge with the agent's merge job until they switch over |
 
 ## Input Document Register
 
 | Ref | Title | Type | Author/Source | Date | Classification | How Used |
 | --- | --- | --- | --- | --- | --- | --- |
-| IDR-001 | Issue #153 and its comments, and pull request #154 | Conversation | pc-dae-gitops/aws-eks-voters, Paul Carlton and the Claude agent | 23 December 2026 | Internal | The requirement that both clusters run the orchestrator, switched by `RUNNER_PREFIX` |
-| IDR-002 | `images/claude-orchestrator`, `local-cluster/apps/claude-orchestrator/chart`, `bin/runner-prefix.sh` and README | Source code | pc-dae-gitops/mac-k8s | 23 December 2026 | Internal | The server's configuration and how `RUNNER_PREFIX` moves the runners |
-| IDR-003 | `local-cluster/apps/inputs/apps.yaml`, `target-cluster/apps/inputs/apps.yaml`, `bin/ci-apps.sh` | Configuration | pc-dae-gitops/aws-eks-voters | 23 December 2026 | Internal | The apps and checks the README describes |
-| IDR-004 | AI Training Data / General Knowledge | AI Training Data / General Knowledge | Anthropic | June 2026 | Public | GitHub Actions variables and the REST API |
+| IDR-001 | Issue #167, "Orchestrator should be doing merge not Claude", and the pc-dae/observability run it links, 51859031727 | Conversation | pc-dae-gitops/aws-eks-voters, Paul Carlton | 25 December 2026 | Internal | The requirement that the orchestrator, not the agent's merge job, merges |
+| IDR-002 | Issue #153 and its comments, and pull request #154 | Conversation | pc-dae-gitops/aws-eks-voters, Paul Carlton and the Claude agent | 23 December 2026 | Internal | The requirement that both clusters run the orchestrator, switched by `RUNNER_PREFIX` |
+| IDR-003 | `images/claude-orchestrator`, `local-cluster/apps/claude-orchestrator/chart`, `bin/runner-prefix.sh`, `.github/workflows/claude-agent.yaml` and README | Source code | pc-dae-gitops/mac-k8s | 23 December 2026 | Internal | The server's configuration and how `RUNNER_PREFIX` moves the runners |
+| IDR-004 | `local-cluster/apps/inputs/apps.yaml`, `target-cluster/apps/inputs/apps.yaml`, `bin/ci-apps.sh` | Configuration | pc-dae-gitops/aws-eks-voters | 23 December 2026 | Internal | The apps and checks the README describes |
+| IDR-005 | AI Training Data / General Knowledge | AI Training Data / General Knowledge | Anthropic | June 2026 | Public | GitHub Actions variables and the REST API |
