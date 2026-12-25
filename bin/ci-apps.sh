@@ -42,7 +42,9 @@
 #    RUNNER_PREFIX Actions variable names its cluster, as the runners do, so the kind and EKS clusters' servers never
 #    both nudge and merge: its config.runnerPrefix is local on a kind cluster, kindCluster "true", and on another the
 #    prefix every claude-* runnerScaleSetName starts with, e.g. aws, not local. When rendered, or with MAC_K8S_DIR set,
-#    mac-k8s's chart declares config.runnerPrefix, a server without it would manage every repository, pc-dae-gitops/mac-k8s#120. Its claude-orchestrator-github-app secret's github_app_id and github_app_private_key are
+#    mac-k8s's chart declares config.runnerPrefix, a server without it would manage every repository, pc-dae-gitops/mac-k8s#120.
+#    Its config.dryRun, when set, is a YAML boolean, true or false, not a string such as "false", whose meaning to the
+#    server isn't what it reads as. Its claude-orchestrator-github-app secret's github_app_id and github_app_private_key are
 #    environment variables, e.g. ${GITHUB_CLAUDE_ORCHESTRATOR_APP_ID}, each of its config.repositories' namespaces is a
 #    claude-* app's, the Claude agent runner sets', and on a cluster with it every claude-* app's arc-runners chart
 #    release sets sessionStore.enabled, its namespace is in config.repositories, whose namespaces the server's
@@ -417,6 +419,13 @@ function session_store() {
                 select(.name | test("^claude-")) | .releases // [] | .[] | select(.chart == strenv(CHART)) |
                 .values.runnerScaleSetName // ""' "${apps}")
         fi
+        # dryRun switches the server between logging what it would do and doing it, so it must be a real boolean, not
+        # a string such as "false"
+        value="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+            .releases // [] | .[] | .values.config // {} | select(has("dryRun")) | .dryRun | tag] | .[0] // ""' \
+            "${apps}")"
+        [[ -z "${value}" || "${value}" == "!!bool" ]] ||
+            fail "${apps}: ${ORCHESTRATOR_APP}'s config.dryRun is a ${value}, not a boolean, set it to true or false"
         # A server that doesn't know runnerPrefix would manage every repository, whatever RUNNER_PREFIX says
         if [[ "${render}" == "true" || -n "${MAC_K8S_DIR:-}" ]]; then
             chart="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
