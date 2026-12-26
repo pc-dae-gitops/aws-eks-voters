@@ -152,9 +152,9 @@ The kind cluster now has:
   | --- | --- | --- |
   | otel-node, one per node | 128Mi | 512Mi |
   | otel-cluster | 256Mi | 768Mi |
-  | otel-gateway | 200Mi | 768Mi |
+  | otel-gateway | 200Mi | 1536Mi |
   | VictoriaMetrics' VMSingle | 512Mi | 1Gi |
-  | Loki, the chart's default | 256Mi | 1Gi |
+  | Loki | 1Gi | 1536Mi |
   | Grafana | 256Mi | 1Gi |
 
 - **Fewer runners at a time, with requests about what a job uses.** Jobs beyond `maxRunners` wait in GitHub's queue. A runner the node has no room for waits as a Pending pod until another finishes.
@@ -166,7 +166,9 @@ The kind cluster now has:
   | CD, `cd-*` | 1, was 3 | 512Mi | 2Gi |
   | CD's BuildKit sidecar | | 2Gi | 6Gi |
 
-`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 5.2Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 10.7Gi.
+`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 5.8Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 11.0Gi.
+
+Loki's request and limit are above the chart's default, 256Mi and 1Gi. At 1Gi it used about 980Mi, above the 870MiB GOMEMLIMIT the upstream chart sets, 85% of the limit, so it spent its CPU in the Go garbage collector, its calls to its own ingester and pattern ingester timed out, and the kubelet restarted it when its liveness probe timed out, [#200](https://github.com/pc-dae-gitops/aws-eks-voters/issues/200).
 
 Set Docker Desktop's resources, in Settings > Resources > Advanced, before you create the cluster:
 

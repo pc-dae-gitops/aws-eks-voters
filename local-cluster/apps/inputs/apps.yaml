@@ -219,6 +219,16 @@ spec:
             values:
               # A single binary Loki, loki.loki.svc:3100, filesystem storage, 7 days' retention on a 10Gi volume
               mode: monolithic
+              # The chart's default limit, 1Gi, was too small: Loki used about 980Mi, above the 870MiB GOMEMLIMIT the
+              # upstream chart sets from the limit, so it spent its CPU in the Go GC, its own gRPC calls to its
+              # ingester and pattern ingester timed out, and the kubelet killed it when its liveness probe timed out,
+              # see #200. The request is about what it uses, see the Memory section of README.md
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 1Gi
+                limits:
+                  memory: 1536Mi
               loki:
                 ingress:
                   enabled: true  # Loki has no UI, / redirects to /services which lists the state of the Loki components
