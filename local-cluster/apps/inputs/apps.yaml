@@ -219,6 +219,16 @@ spec:
             values:
               # A single binary Loki, loki.loki.svc:3100, filesystem storage, 7 days' retention on a 10Gi volume
               mode: monolithic
+              # The chart's 256Mi request and 1Gi limit are too small for this cluster's logs and Grafana's logs alert
+              # rules, which count every container's error and warning lines each minute: at 1Gi Loki was OOM killed
+              # and spent its CPU on garbage collection, and the rules' queries timed out, raising DatasourceError
+              # alerts, see issue #202. The upstream chart sets GOMEMLIMIT to 85% of the limit
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 768Mi
+                limits:
+                  memory: 2Gi
               loki:
                 ingress:
                   enabled: true  # Loki has no UI, / redirects to /services which lists the state of the Loki components

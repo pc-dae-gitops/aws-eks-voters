@@ -154,7 +154,7 @@ The kind cluster now has:
   | otel-cluster | 256Mi | 768Mi |
   | otel-gateway | 200Mi | 768Mi |
   | VictoriaMetrics' VMSingle | 512Mi | 1Gi |
-  | Loki, the chart's default | 256Mi | 1Gi |
+  | Loki, see [#202](https://github.com/pc-dae-gitops/aws-eks-voters/issues/202) | 768Mi | 2Gi |
   | Grafana | 256Mi | 1Gi |
 
 - **Fewer runners at a time, with requests about what a job uses.** Jobs beyond `maxRunners` wait in GitHub's queue. A runner the node has no room for waits as a Pending pod until another finishes.
@@ -166,7 +166,7 @@ The kind cluster now has:
   | CD, `cd-*` | 1, was 3 | 512Mi | 2Gi |
   | CD's BuildKit sidecar | | 2Gi | 6Gi |
 
-`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 5.2Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 10.7Gi.
+`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 5.5Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 10.8Gi.
 
 Set Docker Desktop's resources, in Settings > Resources > Advanced, before you create the cluster:
 
