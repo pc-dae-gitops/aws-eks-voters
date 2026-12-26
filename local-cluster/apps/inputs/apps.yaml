@@ -1077,15 +1077,19 @@ spec:
               config:
                 dryRun: false
                 runnerPrefix: local
+                # The server, not the agent's merge job, merges each repository's approved pull requests: their
+                # claude.yaml passes merge-on-approval: false. Set merge the same in both clusters,
+                # bin/ci-orchestrator-merge.sh checks it
                 repositories:
                   - repo: pc-dae/observability
                     namespace: claude-pc-dae-observability
+                    merge: true
                   - repo: pc-dae-voters/voters
                     namespace: claude-pc-dae-voters-voters
+                    merge: true
                   - repo: pc-dae-gitops/mac-k8s
                     namespace: claude-pc-dae-gitops-mac-k8s
-                  # The server, not the agent's merge job, merges its approved pull requests: its claude.yaml passes
-                  # merge-on-approval: false. Set merge the same in both clusters, bin/ci-orchestrator-merge.sh checks it
+                    merge: true
                   - repo: pc-dae-gitops/aws-eks-voters
                     namespace: claude-pc-dae-gitops-aws-eks-voters
                     merge: true
