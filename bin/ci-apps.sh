@@ -44,7 +44,11 @@
 #    prefix every claude-* runnerScaleSetName starts with, e.g. aws, not local. When rendered, or with MAC_K8S_DIR set,
 #    mac-k8s's chart declares config.runnerPrefix, a server without it would manage every repository, pc-dae-gitops/mac-k8s#120.
 #    Its config.dryRun, when set, is a YAML boolean, true or false, not a string such as "false", whose meaning to the
-#    server isn't what it reads as. Its claude-orchestrator-github-app secret's github_app_id and github_app_private_key are
+#    server isn't what it reads as. So are its config.actions.enabled and config.actions.dryRun, the recovery actions
+#    API, issue #230. With config.actions.enabled, admissionPolicy.enabled isn't turned off, an app's own
+#    config.actions.deniedNamespaces still names kube-system, flux-system, vault, external-secrets and kyverno, and,
+#    when rendered or with MAC_K8S_DIR set, mac-k8s's chart declares config.actions, pc-dae-gitops/mac-k8s#136.
+#    Its claude-orchestrator-github-app secret's github_app_id and github_app_private_key are
 #    environment variables, e.g. ${GITHUB_CLAUDE_ORCHESTRATOR_APP_ID}, each of its config.repositories' namespaces is a
 #    claude-* app's, the Claude agent runner sets', and on a cluster with it every claude-* app's arc-runners chart
 #    release sets sessionStore.enabled, its namespace is in config.repositories, whose namespaces the server's
@@ -109,7 +113,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.16
+# Version: 1.17
 
 set -euo pipefail
 
@@ -121,6 +125,9 @@ MAC_K8S_REPO="${MAC_K8S_REPO:-https://github.com/pc-dae-gitops/mac-k8s.git}"
 MAC_K8S_REF="${MAC_K8S_REF:-main}"
 ORCHESTRATOR_APP="claude-orchestrator"
 ORCHESTRATOR_PORT=8080
+# The namespaces the claude-orchestrator's recovery actions must never touch, issue #230: an app that sets its own
+# config.actions.deniedNamespaces, which replaces mac-k8s's chart's list, must still name them
+ORCHESTRATOR_DENIED_NAMESPACES=(kube-system flux-system vault external-secrets kyverno)
 SESSION_STORE_MOUNT_PATH="/var/run/secrets/claude-session-store"
 LISTENER_MAX_CPU_MILLICORES=100
 BUILDKIT_MAX_CPU_MILLICORES=2000
@@ -397,6 +404,7 @@ function claude_access() {
 # has it, otherwise off
 function session_store() {
     local apps="$1" kind count orchestrator_ns want_url key value release namespace enabled url ns prefix name chart
+    local actions
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
     count="$(APP="${ORCHESTRATOR_APP}" yq '[.spec.defaultValues.apps // [] | .[] | select(.name == strenv(APP))] |
         length' "${apps}")"
@@ -436,7 +444,38 @@ function session_store() {
             "${apps}")"
         [[ -z "${value}" || "${value}" == "!!bool" ]] ||
             fail "${apps}: ${ORCHESTRATOR_APP}'s config.dryRun is a ${value}, not a boolean, set it to true or false"
-        # A server that doesn't know runnerPrefix would manage every repository, whatever RUNNER_PREFIX says
+        # The recovery actions API, issue #230: actions.enabled and actions.dryRun switch the server between refusing,
+        # logging and acting, so they must be real booleans too
+        for key in enabled dryRun; do
+            value="$(APP="${ORCHESTRATOR_APP}" KEY="${key}" yq -r '[.spec.defaultValues.apps[] |
+                select(.name == strenv(APP)) | .releases // [] | .[] | .values.config.actions // {} |
+                select(has(strenv(KEY))) | .[strenv(KEY)] | tag] | .[0] // ""' "${apps}")"
+            [[ -z "${value}" || "${value}" == "!!bool" ]] ||
+                fail "${apps}: ${ORCHESTRATOR_APP}'s config.actions.${key} is a ${value}, not a boolean, set it to" \
+                    "true or false"
+        done
+        actions="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+            .releases // [] | .[] | .values.config.actions.enabled // false] | .[0] // false | tostring' "${apps}")"
+        if [[ "${actions}" == "true" ]]; then
+            # RBAC can't limit which fields the server's patches touch, the chart's ValidatingAdmissionPolicy does, so
+            # it stays on with the actions. Both clusters run Kubernetes 1.30 or later, which it needs
+            value="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+                .releases // [] | .[] | .values.admissionPolicy.enabled] | .[0] | tostring' "${apps}")"
+            [[ "${value}" != "false" ]] ||
+                fail "${apps}: ${ORCHESTRATOR_APP} sets config.actions.enabled but turns admissionPolicy.enabled off," \
+                    "nothing would hold its patches and deletes to the actions' rule but its own code"
+            # An app's own deniedNamespaces replaces the chart's list, so it must still deny the system's and Flux's
+            for ns in "${ORCHESTRATOR_DENIED_NAMESPACES[@]}"; do
+                NS="${ns}" APP="${ORCHESTRATOR_APP}" yq --exit-status '[.spec.defaultValues.apps[] |
+                    select(.name == strenv(APP)) | .releases // [] | .[] | .values.config.actions |
+                    select(has("deniedNamespaces")) | select([.deniedNamespaces[] | select(. == strenv(NS))] | length == 0)] |
+                    length == 0' "${apps}" > /dev/null ||
+                    fail "${apps}: ${ORCHESTRATOR_APP}'s config.actions.deniedNamespaces doesn't name ${ns}, the agent" \
+                        "could ask the server to delete or restart what runs there"
+            done
+        fi
+        # A server that doesn't know runnerPrefix would manage every repository, whatever RUNNER_PREFIX says, and a
+        # chart that doesn't know config.actions would leave the actions off, or the server refusing them
         if [[ "${render}" == "true" || -n "${MAC_K8S_DIR:-}" ]]; then
             chart="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
                 .releases // [] | .[] | .chart] | .[0] // ""' "${apps}")"
@@ -444,6 +483,12 @@ function session_store() {
                 yq --exit-status '.config | has("runnerPrefix")' "$(mac_k8s)/${chart}/values.yaml" > /dev/null ||
                     fail "${apps}: mac-k8s's ${chart} at ${MAC_K8S_DIR:-${MAC_K8S_REF}} has no config.runnerPrefix, its" \
                         "server would manage every repository, whatever RUNNER_PREFIX says, see pc-dae-gitops/mac-k8s#120"
+                if [[ "${actions}" == "true" ]]; then
+                    yq --exit-status '.config.actions | has("enabled")' "$(mac_k8s)/${chart}/values.yaml" \
+                        > /dev/null ||
+                        fail "${apps}: ${ORCHESTRATOR_APP} sets config.actions.enabled, but mac-k8s's ${chart} at" \
+                            "${MAC_K8S_DIR:-${MAC_K8S_REF}} has no config.actions, see pc-dae-gitops/mac-k8s#136"
+                fi
             fi
         fi
         want_url="http://${ORCHESTRATOR_APP}.${orchestrator_ns}.svc:${ORCHESTRATOR_PORT}"

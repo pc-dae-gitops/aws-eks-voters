@@ -13,7 +13,8 @@
 # targetReader, or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces,
 # an EKS config naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one
 # other than local on a kind cluster, or other than its Claude agent runner sets' prefix on a cluster that isn't kind,
-# or with a mac-k8s chart that doesn't declare it, two of them, one with a GitHub App ID that isn't an environment variable or a repository in a namespace that isn't a Claude
+# or with a mac-k8s chart that doesn't declare it, with config.actions.enabled or dryRun not a boolean, with actions on
+# and admissionPolicy off, deniedNamespaces without flux-system, or a mac-k8s chart without config.actions, two of them, one with a GitHub App ID that isn't an environment variable or a repository in a namespace that isn't a Claude
 # agent runner set's, a Claude agent runner set without sessionStore, with another sessionStore.url or a namespace the
 # orchestrator doesn't let in, on a cluster with the orchestrator, or with sessionStore on one without it, a distributed
 # Loki on a
@@ -27,7 +28,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.15
+# Version: 1.16
 
 set -euo pipefail
 
@@ -728,7 +729,7 @@ expect fail "a claude-orchestrator app whose dryRun is the string \"false\"" "${
 # mac-k8s's chart must declare config.runnerPrefix, a server without it would manage every repository
 mkdir -p "${work}/mac-k8s-new/local-cluster/apps/claude-orchestrator/chart" \
     "${work}/mac-k8s-old/local-cluster/apps/claude-orchestrator/chart"
-printf 'config:\n  dryRun: true\n  runnerPrefix: local\n' \
+printf 'config:\n  dryRun: true\n  runnerPrefix: local\n  actions:\n    enabled: false\n' \
     > "${work}/mac-k8s-new/local-cluster/apps/claude-orchestrator/chart/values.yaml"
 printf 'config:\n  dryRun: true\n' > "${work}/mac-k8s-old/local-cluster/apps/claude-orchestrator/chart/values.yaml"
 expect pass "claude-orchestrator with a mac-k8s chart that declares config.runnerPrefix" \
@@ -737,6 +738,47 @@ expect pass "claude-orchestrator with a mac-k8s chart that declares config.runne
 expect fail "claude-orchestrator with a mac-k8s chart that doesn't declare config.runnerPrefix" \
     env MAC_K8S_DIR="${work}/mac-k8s-old" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(cluster orchestrator-eks-old-chart "" false < "${TARGET_APPS}")"
+# The recovery actions API, issue #230: both clusters' servers have it on, in a dry run until its notices are checked,
+# with booleans, the chart's admission policy, the system's and Flux's namespaces denied, and a chart that declares it
+for apps in "${LOCAL_APPS}" "${TARGET_APPS}"; do
+    [[ "$(yq "${ORCHESTRATOR} | .releases[0].values.config.actions.enabled" "${apps}")" == "true" ]] ||
+        { echo "FAIL: ${apps}'s claude-orchestrator hasn't config.actions.enabled true" >&2; failures=$((failures + 1)); }
+done
+mkdir -p "${work}/mac-k8s-no-actions/local-cluster/apps/claude-orchestrator/chart"
+printf 'config:\n  dryRun: true\n  runnerPrefix: local\n' \
+    > "${work}/mac-k8s-no-actions/local-cluster/apps/claude-orchestrator/chart/values.yaml"
+expect fail "claude-orchestrator with actions on and a mac-k8s chart that doesn't declare config.actions" \
+    env MAC_K8S_DIR="${work}/mac-k8s-no-actions" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(cluster orchestrator-eks-no-actions-chart "" false < "${TARGET_APPS}")"
+expect pass "claude-orchestrator with actions off and a mac-k8s chart that doesn't declare config.actions" \
+    env MAC_K8S_DIR="${work}/mac-k8s-no-actions" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.actions.enabled) = false" "${TARGET_APPS}" |
+        cluster orchestrator-eks-actions-off "" false)"
+expect pass "a claude-orchestrator app without config.actions" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config) |= del(.actions)" "${LOCAL_APPS}" |
+        cluster orchestrator-no-actions)"
+expect pass "a claude-orchestrator app with actions dryRun false" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.actions.dryRun) = false" "${LOCAL_APPS}" |
+        cluster orchestrator-actions-live)"
+expect fail "a claude-orchestrator app whose actions.enabled is the string \"true\"" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.actions.enabled) = \"true\"" "${LOCAL_APPS}" |
+        cluster orchestrator-actions-string)"
+expect fail "a claude-orchestrator app whose actions.dryRun is the string \"false\"" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.actions.dryRun) = \"false\"" "${LOCAL_APPS}" |
+        cluster orchestrator-actions-dry-run-string)"
+expect fail "a claude-orchestrator app with actions on and admissionPolicy off" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.admissionPolicy.enabled) = false" "${LOCAL_APPS}" |
+        cluster orchestrator-actions-no-policy)"
+expect pass "a claude-orchestrator app with actions off and admissionPolicy off" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values) |= (.admissionPolicy.enabled = false |
+        .config.actions.enabled = false)" "${LOCAL_APPS}" | cluster orchestrator-actions-off-no-policy)"
+expect pass "a claude-orchestrator app whose deniedNamespaces add one" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.actions.deniedNamespaces) = [\"kube-system\",
+        \"flux-system\", \"vault\", \"external-secrets\", \"kyverno\", \"consul\"]" "${LOCAL_APPS}" |
+        cluster orchestrator-actions-denied)"
+expect fail "a claude-orchestrator app whose deniedNamespaces leave out flux-system" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.actions.deniedNamespaces) = [\"kube-system\",
+        \"vault\", \"external-secrets\", \"kyverno\"]" "${LOCAL_APPS}" | cluster orchestrator-actions-no-flux)"
 expect fail "two claude-orchestrator apps" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(yq "${ONLY_ORCHESTRATOR} | .spec.defaultValues.apps += .spec.defaultValues.apps" "${LOCAL_APPS}" |
         cluster orchestrator-two)"
