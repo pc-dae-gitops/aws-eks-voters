@@ -200,14 +200,16 @@ spec:
             values:
               # A single node VMSingle, vmsingle-vm.victoria-metrics.svc:8428, 14 days' retention on a 10Gi volume
               mode: single
-              # The chart's are 1Gi and 2Gi, one kind cluster's metrics need less, it uses about 250Mi, see the Memory
-              # section of README.md
+              # The chart's are 1Gi and 2Gi. The kind cluster's VMSingle uses about 750Mi after a few days of its 14
+              # days' retention, and up to 950Mi after the Mac wakes, while it ingests the metrics the collectors
+              # queued, which fired KubeContainerMemoryHigh, above 70% of a 1Gi limit, see #176 and the Memory section
+              # of README.md
               resources:
                 requests:
                   cpu: 50m
-                  memory: 320Mi
+                  memory: 768Mi
                 limits:
-                  memory: 1Gi
+                  memory: 1536Mi
               victoria-metrics-k8s-stack:
                 vmsingle:
                   ingress:
