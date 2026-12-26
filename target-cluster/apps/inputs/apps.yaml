@@ -1008,6 +1008,14 @@ spec:
                 # The server, not the agent's merge job, merges each repository's approved pull requests: their
                 # claude.yaml passes merge-on-approval: false. Set merge the same in both clusters,
                 # bin/ci-orchestrator-merge.sh checks it
+                # The recovery actions API, issue #230 and pc-dae-gitops/mac-k8s#136: the agent's cluster-action asks the
+                # server to restart, delete so Flux or a controller recreates, reconcile, or suspend and resume a Flux
+                # object, never to change its settings, which change by pull request. dryRun first: it posts "Dry run:
+                # would have ..." notices and logs, without acting. Set it false once those look right. bin/ci-apps.sh
+                # checks these are booleans, and that the chart's admissionPolicy stays on with them
+                actions:
+                  enabled: true
+                  dryRun: true
                 repositories:
                   - repo: pc-dae/observability
                     namespace: claude-pc-dae-observability
