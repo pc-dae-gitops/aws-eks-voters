@@ -262,6 +262,15 @@ spec:
                     - secretName: loki-tls
                       hosts:
                         - loki.${dnsSuffix}
+                loki:
+                  # The ingestion rate, Loki's default is 4MB/s and its burst 6MB. After a restart, or the Mac waking,
+                  # the OTel gateway replays its persistent queues faster than that, Loki rejected them with 429s, the
+                  # gateway held the retries in memory, went over 70% of its limit, which fired KubeContainerMemoryHigh,
+                  # and its memory limiter refused new data, see issue #161. The EKS cluster's Loki has the same limits.
+                  # bin/ci-apps.sh checks every loki chart release raises them
+                  limits_config:
+                    ingestion_rate_mb: 16
+                    ingestion_burst_size_mb: 32
 
       - name: grafana
         namespace: grafana

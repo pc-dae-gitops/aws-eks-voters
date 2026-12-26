@@ -73,10 +73,12 @@
 #    app.kubernetes.io/component=<component in kebab case>, has those requests in its first container. The
 #    patternIngester requests at least 250m CPU and 2Gi: it mines patterns from every log line in bursts of about a CPU
 #    and holds hours of them, and at 50m the distributors' pushes to it timed out and they logged an error for each.
-#  - On a cluster that isn't kind, every distributed loki chart release sets loki.loki.limits_config's
-#    ingestion_rate_mb and ingestion_burst_size_mb above Loki's defaults, 4 and 6: at 4MB/s for the cluster, 2MB/s for
-#    each of two distributors, bursts of the OTel gateway's batches were rejected and the distributors logged an error
-#    for each. When rendered, the Loki config, the loki ConfigMap's config.yaml, has those limits.
+#  - Every loki chart release, on any cluster and in either mode, sets loki.loki.limits_config's ingestion_rate_mb and
+#    ingestion_burst_size_mb above Loki's defaults, 4 and 6: at 4MB/s for the cluster, 2MB/s for each of two
+#    distributors, bursts of the OTel gateway's batches were rejected and the distributors logged an error for each, and
+#    on the kind cluster the gateway's replay of its queues after a restart was rejected, and it held the retries in
+#    memory until it refused new data. When rendered, the Loki config, the loki ConfigMap's config.yaml, has those
+#    limits.
 #  - On a cluster that isn't kind, every distributed loki chart release sets loki.loki.pattern_ingester's
 #    connection_timeout and client_config.remote_timeout above Loki's defaults, 2s and 5s, unless it disables the
 #    pattern ingester: pushes of a batch of logs to a pattern ingester on a busy node took over 2s, and the distributors
@@ -109,7 +111,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.16
+# Version: 1.17
 
 set -euo pipefail
 
@@ -132,7 +134,7 @@ LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler index
     gateway)
 # Minimum requests, <component>:<millicores>:<Mi>, for a distributed Loki's components on a cluster that isn't kind
 LOKI_MIN_REQUESTS=(patternIngester:250:2048)
-# Loki's default ingestion limits, a distributed Loki on a cluster that isn't kind must set higher ones
+# Loki's default ingestion limits, every Loki must set higher ones
 LOKI_LIMITS=(ingestion_rate_mb:4 ingestion_burst_size_mb:6)
 # Loki's default pattern ingester timeouts in seconds, under loki.pattern_ingester, a distributed Loki on a cluster that
 # isn't kind must set longer ones
@@ -638,12 +640,10 @@ function mebibytes() {
     fi
 }
 
-# loki_limits <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the distributed loki chart releases that
-# don't set loki.loki.limits_config's ingestion rate and burst above Loki's defaults, LOKI_LIMITS
+# loki_limits <apps.yaml>: the loki chart releases, on any cluster and in either mode, that don't set
+# loki.loki.limits_config's ingestion rate and burst above Loki's defaults, LOKI_LIMITS
 function loki_limits() {
-    local apps="$1" kind limit name default release value
-    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
-    [[ "${kind}" != "true" ]] || return 0
+    local apps="$1" limit name default release value
     for limit in "${LOKI_LIMITS[@]}"; do
         name="${limit%%:*}"
         default="${limit#*:}"
@@ -657,7 +657,7 @@ function loki_limits() {
             fi
         done < <(CHART="${LOKI_CHART}" NAME="${name}" yq -r '
             .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
-            select(.chart == strenv(CHART) and .values.mode == "distributed") |
+            select(.chart == strenv(CHART)) |
             [$app.name + ", release " + .name, (.values.loki.loki.limits_config[strenv(NAME)] // "" | tostring)] |
             @tsv' "${apps}")
     done
@@ -1182,7 +1182,7 @@ for apps in "${apps_files[@]}"; do
         stdout_log "${apps}" "${cluster_config}"
         buildkit_limits "${apps}" "${cluster_config}"
         loki_requests "${apps}" "${cluster_config}"
-        loki_limits "${apps}" "${cluster_config}"
+        loki_limits "${apps}"
         loki_pattern_timeouts "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"

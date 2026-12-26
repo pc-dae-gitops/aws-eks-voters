@@ -18,9 +18,10 @@
 # orchestrator doesn't let in, on a cluster with the orchestrator, or with sessionStore on one without it, a distributed
 # Loki on a
 # cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
-# CPU or 2Gi, without ingestion limits above Loki's defaults or, unless it disables the pattern ingester, without
-# pattern ingester timeouts above Loki's defaults, an otel gateway release that tunes its memory with GOMEMLIMIT above
-# the memory_limiter's soft limit, a spike limit not below its limit or a percentage that isn't a number, a cluster-config
+# CPU or 2Gi, or, unless it disables the pattern ingester, without pattern ingester timeouts above Loki's defaults, a
+# Loki on any cluster, kind or not, monolithic or distributed, without ingestion limits above Loki's defaults, an otel
+# gateway release that tunes its memory with GOMEMLIMIT above the memory_limiter's soft limit, a spike limit not below
+# its limit or a percentage that isn't a number, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
@@ -458,9 +459,20 @@ expect pass "a distributed Loki that disables the pattern ingester, without its 
                   pattern_ingester:
                     enabled: false" | cluster eks-loki-no-pattern-ingester "" false)"
 expect pass "a kind cluster's distributed Loki without requests" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(loki_app distributed | cluster kind-loki)"
+    "$(loki_app distributed "${LOKI_LIMITS_YAML}" | cluster kind-loki)"
 expect pass "a monolithic Loki without component requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
-    --policy-only "$(loki_app monolithic | cluster eks-loki-monolithic "" false)"
+    --policy-only "$(loki_app monolithic "${LOKI_LIMITS_YAML}" | cluster eks-loki-monolithic "" false)"
+expect pass "a kind cluster's monolithic Loki with ingestion limits" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app monolithic "${LOKI_LIMITS_YAML}" | cluster kind-loki-monolithic)"
+expect fail "a kind cluster's monolithic Loki without ingestion limits" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app monolithic | cluster kind-loki-monolithic-no-limits)"
+expect fail "a kind cluster's monolithic Loki with Loki's default ingestion rate" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app monolithic "${LOKI_LIMITS_YAML/ingestion_rate_mb: 16/ingestion_rate_mb: 4}" |
+        cluster kind-loki-monolithic-default-rate)"
+expect fail "a kind cluster's distributed Loki without ingestion limits" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app distributed | cluster kind-loki-no-limits)"
+expect fail "a monolithic Loki without ingestion limits on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app monolithic | cluster eks-loki-monolithic-no-limits "" false)"
 
 # voters_app [<config YAML, indented for an app's config>]: a pc-dae-voters/voters app
 function voters_app() {
