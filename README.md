@@ -153,7 +153,7 @@ The kind cluster now has:
   | otel-node, one per node | 128Mi | 512Mi |
   | otel-cluster | 256Mi | 768Mi |
   | otel-gateway | 200Mi | 1536Mi |
-  | VictoriaMetrics' VMSingle | 512Mi | 1Gi |
+  | VictoriaMetrics' VMSingle | 768Mi | 1.5Gi |
   | Loki, see [#202](https://github.com/pc-dae-gitops/aws-eks-voters/issues/202) | 768Mi | 2Gi |
   | Grafana | 256Mi | 1Gi |
 
@@ -168,7 +168,9 @@ The kind cluster now has:
   | CD, `cd-*` | 1, was 3 | 512Mi | 2Gi |
   | CD's BuildKit sidecar | | 2Gi | 6Gi |
 
-`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 5.5Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 10.8Gi.
+`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 6.0Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 11.2Gi.
+
+VictoriaMetrics' VMSingle requests 768Mi and is limited to 1.5Gi, not 1Gi. It uses about 750Mi after a few days of its 14 days' retention, and up to 950Mi after the Mac wakes from sleep, while it ingests the metrics the collectors queued, which fired the KubeContainerMemoryHigh alert, above 70% of the limit, [#176](https://github.com/pc-dae-gitops/aws-eks-voters/issues/176).
 
 Set Docker Desktop's resources, in Settings > Resources > Advanced, before you create the cluster:
 
