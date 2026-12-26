@@ -81,6 +81,13 @@
 #    connection_timeout and client_config.remote_timeout above Loki's defaults, 2s and 5s, unless it disables the
 #    pattern ingester: pushes of a batch of logs to a pattern ingester on a busy node took over 2s, and the distributors
 #    logged an error for each. When rendered, the Loki config has those timeouts.
+#  - Every pc-dae/observability otel gateway chart release, chart ./otel/gateway/collector, that sets
+#    goMemLimitPercentage or memoryLimiter keeps GOMEMLIMIT at or below the memory_limiter's soft limit,
+#    goMemLimitPercentage, 0 for none, no more than memoryLimiter.limitPercentage - spikeLimitPercentage, the chart's
+#    defaults 80, 75 and 15: above it the Go GC doesn't work until the limiter is already refusing data, and the kind
+#    cluster's gateway refused most of its data for days, aws-eks-voters#158. When rendered, the gateway StatefulSet's
+#    GOMEMLIMIT is goMemLimitPercentage of its memory limit, and the gateway-collector ConfigMap's memory_limiter has
+#    the release's percentages.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -102,7 +109,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.15
+# Version: 1.16
 
 set -euo pipefail
 
@@ -118,6 +125,9 @@ SESSION_STORE_MOUNT_PATH="/var/run/secrets/claude-session-store"
 LISTENER_MAX_CPU_MILLICORES=100
 BUILDKIT_MAX_CPU_MILLICORES=2000
 LOKI_CHART="./loki/loki"
+OTEL_GATEWAY_CHART="./otel/gateway/collector"
+# The otel gateway chart's defaults, goMemLimitPercentage, memoryLimiter.limitPercentage and spikeLimitPercentage
+OTEL_GATEWAY_DEFAULTS=(80 75 15)
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
     gateway)
 # Minimum requests, <component>:<millicores>:<Mi>, for a distributed Loki's components on a cluster that isn't kind
@@ -690,6 +700,64 @@ function loki_pattern_timeouts() {
     done
 }
 
+# otel_gateway_memory <apps.yaml>: the otel gateway chart releases that set goMemLimitPercentage or memoryLimiter with
+# GOMEMLIMIT above the memory_limiter's soft limit, limitPercentage - spikeLimitPercentage
+function otel_gateway_memory() {
+    local apps="$1" release gomem limit spike
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release gomem limit spike; do
+        [[ -n "${release}" ]] || continue
+        if ! [[ "${gomem}" =~ ^[0-9]+$ && "${limit}" =~ ^[0-9]+$ && "${spike}" =~ ^[0-9]+$ ]]; then
+            fail "${apps}: ${release}'s goMemLimitPercentage, memoryLimiter.limitPercentage and spikeLimitPercentage," \
+                "${gomem}, ${limit} and ${spike}, aren't whole numbers"
+        elif ((spike >= limit || limit > 100)); then
+            fail "${apps}: ${release}'s memoryLimiter.spikeLimitPercentage ${spike} isn't below its limitPercentage" \
+                "${limit}, or that is over 100"
+        elif ((gomem > limit - spike)); then
+            fail "${apps}: ${release}'s goMemLimitPercentage ${gomem} is above the memory_limiter's soft limit," \
+                "limitPercentage ${limit} - spikeLimitPercentage ${spike} = $((limit - spike)), so the Go GC only" \
+                "works once data is already refused, set it at or below $((limit - spike)), or 0"
+        fi
+    done < <(CHART="${OTEL_GATEWAY_CHART}" GOMEM="${OTEL_GATEWAY_DEFAULTS[0]}" LIMIT="${OTEL_GATEWAY_DEFAULTS[1]}" \
+        SPIKE="${OTEL_GATEWAY_DEFAULTS[2]}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select((.chart // "") | sub("/$"; "") == strenv(CHART)) |
+        select(.values | (has("goMemLimitPercentage") or has("memoryLimiter"))) |
+        [$app.name + ", release " + .name,
+            (.values.goMemLimitPercentage // strenv(GOMEM) | tostring),
+            (.values.memoryLimiter.limitPercentage // strenv(LIMIT) | tostring),
+            (.values.memoryLimiter.spikeLimitPercentage // strenv(SPIKE) | tostring)] | @tsv' "${apps}")
+}
+
+# otel_gateway_rendered_memory <values.yaml> <rendered gateway chart> <description>: when the values set
+# goMemLimitPercentage or memoryLimiter, the gateway StatefulSet's GOMEMLIMIT is goMemLimitPercentage of its memory
+# limit, none for 0, and the gateway-collector ConfigMap's memory_limiter has the values' percentages
+function otel_gateway_rendered_memory() {
+    local gomem limit spike memory want got config
+    [[ "$(yq 'has("goMemLimitPercentage") or has("memoryLimiter")' "$1")" == "true" ]] || return 0
+    gomem="$(yq -r ".goMemLimitPercentage // ${OTEL_GATEWAY_DEFAULTS[0]}" "$1")"
+    limit="$(yq -r ".memoryLimiter.limitPercentage // ${OTEL_GATEWAY_DEFAULTS[1]}" "$1")"
+    spike="$(yq -r ".memoryLimiter.spikeLimitPercentage // ${OTEL_GATEWAY_DEFAULTS[2]}" "$1")"
+    memory="$(yq ea -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].resources.limits.memory // ""' \
+        "$2" | head -n 1)"
+    got="$(yq ea -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].env // [] | .[] |
+        select(.name == "GOMEMLIMIT") | .value' "$2" | head -n 1)"
+    if [[ "${gomem}" == "0" ]]; then
+        want=""
+    else
+        want="$(($(mebibytes "${memory}") * gomem / 100))MiB"
+    fi
+    [[ "${got}" == "${want}" ]] ||
+        fail "$3: the gateway's GOMEMLIMIT ${got:-none} isn't goMemLimitPercentage ${gomem}% of its memory limit" \
+            "${memory:-none}, ${want:-none}"
+    config="$(yq ea -r 'select(.kind == "ConfigMap" and .metadata.name == "gateway-collector") | .data | to_entries |
+        .[0].value // ""' "$2")"
+    got="$(yq -r '[.processors.memory_limiter.limit_percentage, .processors.memory_limiter.spike_limit_percentage] |
+        map(tostring) | join(" ")' <<<"${config}")"
+    [[ "${got}" == "${limit} ${spike}" ]] ||
+        fail "$3: the gateway config's memory_limiter percentages ${got} aren't memoryLimiter's ${limit} ${spike}"
+}
+
 # registry <cluster-config.yaml>: its registry is empty or a registry host, not a Docker Hub account
 function registry() {
     local registry
@@ -990,6 +1058,9 @@ function source_release() {
         return
     fi
     kubeconform_check "${dir}/chart.yaml" || fail "${apps}: ${app}, release ${name}: ${chart}'s resources"
+    if [[ "${chart%/}" == "${OTEL_GATEWAY_CHART}" ]]; then
+        otel_gateway_rendered_memory "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
+    fi
 
     # The upstream charts the release's HelmReleases install, rendered with their values as Flux would. The resources
     # of operators' CRDs, e.g. the VMSingle, may have no published schema, so missing schemas are skipped
@@ -1099,6 +1170,7 @@ for apps in "${apps_files[@]}"; do
         continue
     fi
     policy "${apps}"
+    otel_gateway_memory "${apps}"
     cluster_config="$(dirname "$(dirname "$(dirname "${apps}")")")/flux/cluster-config.yaml"
     if [[ -f "${cluster_config}" ]]; then
         registry "${cluster_config}"

@@ -95,6 +95,13 @@ spec:
                   enabled: ${otelVictoriaMetrics:=false}
                 loki:
                   enabled: ${otelLoki:=false}
+              # Two requests at a time to the gateway from each exporter, the chart's default is 8. Fewer limit what a
+              # replay of the persistent queues has in flight in the single gateway, aws-eks-voters#158, see "A gateway
+              # that refuses all data" in the observability repository's otel/README.md
+              metrics:
+                consumers: 2
+              logs:
+                consumers: 2
           - name: otel-cluster
             timeout: 15m
             chart: ./otel/cluster/collector
@@ -133,15 +140,25 @@ spec:
                 enabled: true
                 namespaces: [voters]
                 interval: 30s
+              # Two requests at a time to the gateway from each exporter, see otel-node
+              metrics:
+                consumers: 2
           - name: otel-gateway
             timeout: 15m
             chart: ./otel/gateway/collector
             values:
               # One gateway, the chart's default is 2, and the chart computes a 1Gi limit for each, see otel-node.
-              # The limit is 1536Mi: it uses about 630Mi, and after a restart, or the Mac waking, it replays its
-              # persistent queues, a few hundred Mi, and was OOM killed in a loop at 768Mi. The chart sets GOMEMLIMIT
-              # to 80% of the limit
+              # The limit is 1536Mi: after a restart, or the Mac waking, it replays its persistent queues, and was OOM
+              # killed in a loop at 768Mi
               replicas: 1
+              # The memory_limiter refuses data above its soft limit, limitPercentage - spikeLimitPercentage. With the
+              # chart's 75 and 15, about 922Mi, the gateway's heap stayed just above it and it refused most or all of
+              # its data, with or without a backlog, aws-eks-voters#158. 75 and 5 put the soft limit at about 1075Mi,
+              # and GOMEMLIMIT at 70%, the soft limit, makes the Go GC work before data is refused, not after, the
+              # chart's 80% was above the hard limit. bin/ci-apps.sh checks GOMEMLIMIT is at or below the soft limit
+              memoryLimiter:
+                spikeLimitPercentage: 5
+              goMemLimitPercentage: 70
               resources:
                 requests:
                   cpu: 25m

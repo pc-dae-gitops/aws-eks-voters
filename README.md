@@ -152,10 +152,12 @@ The kind cluster now has:
   | --- | --- | --- |
   | otel-node, one per node | 128Mi | 512Mi |
   | otel-cluster | 256Mi | 768Mi |
-  | otel-gateway | 200Mi | 768Mi |
+  | otel-gateway | 200Mi | 1536Mi |
   | VictoriaMetrics' VMSingle | 512Mi | 1Gi |
   | Loki, the chart's default | 256Mi | 1Gi |
   | Grafana | 256Mi | 1Gi |
+
+  The gateway's `memory_limiter` refuses data above its soft limit. The chart's default is 60% of the memory limit, and the gateway stayed above it and refused most of its data, [#158](https://github.com/pc-dae-gitops/aws-eks-voters/issues/158). So the kind cluster's gateway sets `memoryLimiter.spikeLimitPercentage: 5`, which puts the soft limit at 70%, about 1075Mi, and `goMemLimitPercentage: 70`, so the Go GC works harder before data is refused. The node and cluster collectors send two requests at a time to the gateway, not eight, which limits what a replay of their queues has in flight in it. `bin/ci-apps.sh` checks that a gateway that sets these keeps `GOMEMLIMIT` at or below the soft limit. See "A gateway that refuses all data" in the observability repository's `otel/README.md`.
 
 - **Fewer runners at a time, with requests about what a job uses.** Jobs beyond `maxRunners` wait in GitHub's queue. A runner the node has no room for waits as a Pending pod until another finishes.
 

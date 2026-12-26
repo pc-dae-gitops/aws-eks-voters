@@ -19,14 +19,15 @@
 # Loki on a
 # cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
 # CPU or 2Gi, without ingestion limits above Loki's defaults or, unless it disables the pattern ingester, without
-# pattern ingester timeouts above Loki's defaults, a cluster-config
+# pattern ingester timeouts above Loki's defaults, an otel gateway release that tunes its memory with GOMEMLIMIT above
+# the memory_limiter's soft limit, a spike limit not below its limit or a percentage that isn't a number, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.14
+# Version: 1.15
 
 set -euo pipefail
 
@@ -590,6 +591,63 @@ expect fail "a grafana release with GitHub alerting but no alert rules" "${ROOT_
 expect fail "a grafana release with alert rules but no GitHub alerting" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(grafana_app "              alerting:
 ${GRAFANA_RULES}" | cluster grafana-no-github)"
+
+# An otel gateway release that tunes its memory must keep GOMEMLIMIT at or below the memory_limiter's soft limit,
+# aws-eks-voters#158
+# gateway_app <values>: an apps.yaml with the observability otel app's gateway release and those values
+function gateway_app() {
+    cat <<APPS
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: otel
+        namespace: otel
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: example
+          sourceGitHubRepo: observability
+        releases:
+          - name: otel-gateway
+            chart: ./otel/gateway/collector
+            values:
+$1
+APPS
+}
+expect pass "an otel gateway that doesn't tune its memory" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              replicas: 1' | cluster gateway-defaults)"
+expect pass "an otel gateway with GOMEMLIMIT at the soft limit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              memoryLimiter:
+                spikeLimitPercentage: 5
+              goMemLimitPercentage: 70' | cluster gateway-tuned)"
+expect pass "an otel gateway without GOMEMLIMIT" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              goMemLimitPercentage: 0' | cluster gateway-no-gomemlimit)"
+expect fail "an otel gateway with the default GOMEMLIMIT above the soft limit" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(gateway_app '              memoryLimiter:
+                spikeLimitPercentage: 15' | cluster gateway-default-gomemlimit)"
+if ! grep -q "otel, release otel-gateway's goMemLimitPercentage 80 is above the memory_limiter's soft limit" \
+    "${work}/output"; then
+    echo "FAIL: an otel gateway with the default GOMEMLIMIT above the soft limit: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "an otel gateway with GOMEMLIMIT above a lowered soft limit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              memoryLimiter:
+                limitPercentage: 60
+                spikeLimitPercentage: 10
+              goMemLimitPercentage: 70' | cluster gateway-high-gomemlimit)"
+expect fail "an otel gateway with a spike limit not below its limit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              memoryLimiter:
+                limitPercentage: 50
+                spikeLimitPercentage: 50
+              goMemLimitPercentage: 0' | cluster gateway-spike)"
+expect fail "an otel gateway with a percentage that isn't a number" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              goMemLimitPercentage: "70%"' | cluster gateway-not-number)"
 
 # bin/ci-apps-restored.sh: the commented out apps, restored, with the policy checks only, which need no network
 # commented <app line>...: an apps.yaml with "apps: []" and a commented out list
