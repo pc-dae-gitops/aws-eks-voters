@@ -1001,7 +1001,9 @@ spec:
             values:
               storageClass: ${storageClass}
               config:
-                dryRun: true
+                # Off, so the server nudges, reruns and, for the repositories with merge: true, merges, issue #167. Read its
+                # log with kubectl logs -n claude-orchestrator claude-orchestrator-0
+                dryRun: false
                 runnerPrefix: aws
                 repositories:
                   - repo: pc-dae/observability
@@ -1010,8 +1012,11 @@ spec:
                     namespace: claude-pc-dae-voters-voters
                   - repo: pc-dae-gitops/mac-k8s
                     namespace: claude-pc-dae-gitops-mac-k8s
+                  # The server, not the agent's merge job, merges its approved pull requests: its claude.yaml passes
+                  # merge-on-approval: false. Set merge the same in both clusters, bin/ci-orchestrator-merge.sh checks it
                   - repo: pc-dae-gitops/aws-eks-voters
                     namespace: claude-pc-dae-gitops-aws-eks-voters
+                    merge: true
 
       # CD runners, one runner scale set per repository, aws-cd-<owner>-<repository>, beside the kind cluster's
       # cd-<owner>-<repository>, for the repository's cd.yaml to publish from. Its publish job's runs-on names the kind
