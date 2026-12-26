@@ -32,7 +32,7 @@ spec:
           # registry, CORP_REGISTRY, use <registry>/paulcarltondae, or <CORP_MIRROR>/paulcarltondae with a mirror
           votersRegistry: docker.io/paulcarltondae
           # The images' tag, a release CD pushed to Docker Hub, the voters-api version in voters-api/pom.xml
-          votersImageTag: "1.0.0"
+          votersImageTag: "1.1.0"
         secrets:
           # Only used when the database's data volume is initialised
           voters-db:
