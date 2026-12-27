@@ -172,6 +172,8 @@ The kind cluster now has:
 
 Mimir, the observability mimir chart's `mode: monolithic`, one process with its blocks on a 10Gi volume and 14 days' retention, requests 512Mi and is limited to 1.5Gi, not the chart's 2Gi, with `GOMEMLIMIT` at 85% of the limit. It replaced a VictoriaMetrics VMSingle, [#251](https://github.com/pc-dae-gitops/aws-eks-voters/issues/251), which requested 768Mi with the same limit, as it used up to 950Mi after the Mac woke from sleep, while it ingested the metrics the collectors queued, [#176](https://github.com/pc-dae-gitops/aws-eks-voters/issues/176). Mimir's ingester holds the last two hours' series in memory, so check its use with `kubectl -n mimir top pod mimir-0` after a few days, and after the Mac wakes, and raise the request if it stays above it.
 
+Grafana requests 256Mi and is limited to 1280Mi, not 1Gi. It uses about 450Mi to 520Mi, and peaks above 700Mi, most likely while it evaluates the alert rules and loads dashboards, which fired the KubeContainerMemoryHigh alert, above 70% of the limit, [#186](https://github.com/pc-dae-gitops/aws-eks-voters/issues/186) and [#234](https://github.com/pc-dae-gitops/aws-eks-voters/issues/234). Raising the limit doesn't change its request, so the pods still fit as before.
+
 Set Docker Desktop's resources, in Settings > Resources > Advanced, before you create the cluster:
 
 - **Memory limit: 16GB.** This leaves 8GB for macOS and its apps.
