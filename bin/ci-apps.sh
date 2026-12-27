@@ -408,13 +408,19 @@ function target_reader() {
 # the claude-grafana-viewer-token secret, from an environment variable, in runner.envFromSecrets, and
 # CLAUDE_AGENT_GRAFANA_URL, an http(s) URL, in runner.extraEnv; with an https URL, customCA.enabled and
 # CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster,
-# targetReader.enabled. On a cluster that isn't kind, AWS_REGION in runner.extraEnv, as EKS Pod Identity doesn't set it,
-# and its namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default local-cluster/flux/eks-config.yaml
+# targetReader.enabled, and a Grafana URL that isn't the target cluster's, under targetDnsSuffix: the kind cluster's
+# agents triage its own Grafana's alerts, and the target may not exist, #283, and when it is the cluster's own ingress,
+# under dnsSuffix, a runner.hostAliases entry for its host with an IP, as the ingress domain resolves to the Mac's
+# loopback in the cluster's pods. On a cluster that isn't kind, AWS_REGION in runner.extraEnv, as EKS Pod Identity
+# doesn't set it, and its namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default
+# local-cluster/flux/eks-config.yaml
 # beside the cluster's folder, when it exists, which names no namespace without a claude-* app
 function claude_access() {
     local apps="$1" kind eks_config namespaces release namespace secret env_from url ca_file custom_ca target_reader
-    local region ns
+    local region ns target_dns dns aliases host
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    target_dns="$(yq -r '.data.targetDnsSuffix // ""' "$2")"
+    dns="$(yq -r '.data.dnsSuffix // ""' "$2")"
     eks_config="${EKS_CONFIG:-$(dirname "$(dirname "$(dirname "$(dirname "$(dirname "${apps}")")")")")/local-cluster/flux/eks-config.yaml}"
     namespaces=""
     if [[ "${kind}" != "true" && -f "${eks_config}" ]]; then
@@ -422,7 +428,7 @@ function claude_access() {
     fi
     # shellcheck disable=SC2016 # $app, $env and $values are yq variables
     # Unit separated, as a tab IFS would merge the empty fields
-    while IFS=$'\037' read -r release namespace secret env_from url ca_file custom_ca target_reader region; do
+    while IFS=$'\037' read -r release namespace secret env_from url ca_file custom_ca target_reader region aliases; do
         [[ -n "${release}" ]] || continue
         [[ "${secret}" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}$ ]] ||
             fail "${apps}: ${release} has no claude-grafana-viewer-token secret with GRAFANA_SERVICE_ACCOUNT_TOKEN from an" \
@@ -440,6 +446,21 @@ function claude_access() {
             [[ "${target_reader}" == "true" ]] ||
                 fail "${apps}: ${release} doesn't set targetReader.enabled, the agent can't read the EKS target cluster" \
                     "or its AWS account"
+            # shellcheck disable=SC2016 # Flux's variable, substituted by deploy-apps.sh, not the shell
+            if [[ "${url}" == *'${targetDnsSuffix'* || (-n "${target_dns}" && "${url}" == *"${target_dns}"*) ]]; then
+                fail "${apps}: ${release}'s CLAUDE_AGENT_GRAFANA_URL, ${url}, is the target cluster's Grafana, use this" \
+                    "cluster's, e.g. https://grafana.\${dnsSuffix}: its alerts are this cluster's, and the target may not" \
+                    "exist"
+            fi
+            host="${url#*://}"
+            host="${host%%[/:]*}"
+            # shellcheck disable=SC2016 # Flux's variable, substituted by deploy-apps.sh, not the shell
+            if [[ "${host}" == *'${dnsSuffix'* || (-n "${dns}" && "${host}" == *".${dns}") ]] &&
+                ! grep -qxF "${host}" <<<"${aliases// /$'\n'}"; then
+                fail "${apps}: ${release}'s CLAUDE_AGENT_GRAFANA_URL, ${url}, is this cluster's ingress, which resolves to" \
+                    "the Mac's loopback in its pods, without a runner.hostAliases entry with an IP for ${host}, e.g." \
+                    "\${clusterIP}"
+            fi
         else
             [[ -n "${region}" ]] ||
                 fail "${apps}: ${release} doesn't set AWS_REGION in runner.extraEnv, EKS Pod Identity doesn't set it"
@@ -457,7 +478,9 @@ function claude_access() {
             ([$env[] | select(.name == "CLAUDE_AGENT_GRAFANA_URL") | .value // ""] | .[0] // "" | tostring),
             ([$env[] | select(.name == "CLAUDE_AGENT_GRAFANA_CA_FILE") | .value // ""] | .[0] // "" | tostring),
             ($values.customCA.enabled // false), ($values.targetReader.enabled // false),
-            ([$env[] | select(.name == "AWS_REGION") | .value // ""] | .[0] // "" | tostring)] | @tsv' "${apps}" |
+            ([$env[] | select(.name == "AWS_REGION") | .value // ""] | .[0] // "" | tostring),
+            ([$values.runner.hostAliases // [] | .[] | select((.ip // "" | tostring) != "") | .hostnames // [] | .[]] |
+                join(" "))] | @tsv' "${apps}" |
         tr '\t' '\037')
     # Every namespace in claude_agent_namespaces is a claude-* app's, so the role isn't given to another namespace
     for ns in ${namespaces}; do

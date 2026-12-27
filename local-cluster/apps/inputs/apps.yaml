@@ -684,11 +684,13 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The key is the environment variable
-          # mcp-grafana reads, runner.envFromSecrets passes it as is. Set CLAUDE_GRAFANA_VIEWER_TOKEN in your bash profile
+          # A token of a service account with the Viewer role in this cluster's Grafana, the grafana app, for the agent's
+          # read-only Grafana MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Not
+          # CLAUDE_GRAFANA_VIEWER_TOKEN, the EKS cluster's Grafana's, as a token only works in the Grafana that made it.
+          # The key is the environment variable mcp-grafana reads, runner.envFromSecrets passes it as is. Set
+          # CLAUDE_KIND_GRAFANA_VIEWER_TOKEN in your bash profile
           claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_KIND_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           gitops-read:
@@ -709,9 +711,9 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
-              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates, e.g. the EKS
-              # cluster's Grafana's: the apps ResourceSet copies its ConfigMap into the namespace. Added to the trust
-              # store, mounted at /etc/ssl/certs/custom-ca.crt
+              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates: the apps
+              # ResourceSet copies its ConfigMap into the namespace. Added to the trust store, mounted at
+              # /etc/ssl/certs/custom-ca.crt
               customCA:
                 enabled: true
                 configMapName: ${vaultCaConfigMap:=local-ca}
@@ -770,11 +772,19 @@ spec:
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
-                  # The EKS target cluster's Grafana, its ingress, whose certificate is from the local CA, customCA
+                  # This cluster's Grafana, its ingress, which has the alerts the agent triages and is there when the
+                  # EKS target cluster isn't, #283. Its certificate is from the local CA, customCA
                   - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: https://grafana.${targetDnsSuffix}
+                    value: https://grafana.${dnsSuffix}
                   - name: CLAUDE_AGENT_GRAFANA_CA_FILE
                     value: /etc/ssl/certs/custom-ca.crt
+                # In the kind cluster the ingress domain resolves to the Mac's loopback, so send Grafana's ingress name
+                # to the ingress Service's ClusterIP, as the vault chart does. Needs the arc-runners chart's
+                # runner.hostAliases, pc-dae-gitops/mac-k8s#158
+                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
@@ -798,11 +808,13 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The key is the environment variable
-          # mcp-grafana reads, runner.envFromSecrets passes it as is. Set CLAUDE_GRAFANA_VIEWER_TOKEN in your bash profile
+          # A token of a service account with the Viewer role in this cluster's Grafana, the grafana app, for the agent's
+          # read-only Grafana MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Not
+          # CLAUDE_GRAFANA_VIEWER_TOKEN, the EKS cluster's Grafana's, as a token only works in the Grafana that made it.
+          # The key is the environment variable mcp-grafana reads, runner.envFromSecrets passes it as is. Set
+          # CLAUDE_KIND_GRAFANA_VIEWER_TOKEN in your bash profile
           claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_KIND_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           gitops-read:
@@ -823,9 +835,9 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
-              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates, e.g. the EKS
-              # cluster's Grafana's: the apps ResourceSet copies its ConfigMap into the namespace. Added to the trust
-              # store, mounted at /etc/ssl/certs/custom-ca.crt
+              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates: the apps
+              # ResourceSet copies its ConfigMap into the namespace. Added to the trust store, mounted at
+              # /etc/ssl/certs/custom-ca.crt
               customCA:
                 enabled: true
                 configMapName: ${vaultCaConfigMap:=local-ca}
@@ -884,11 +896,19 @@ spec:
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
-                  # The EKS target cluster's Grafana, its ingress, whose certificate is from the local CA, customCA
+                  # This cluster's Grafana, its ingress, which has the alerts the agent triages and is there when the
+                  # EKS target cluster isn't, #283. Its certificate is from the local CA, customCA
                   - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: https://grafana.${targetDnsSuffix}
+                    value: https://grafana.${dnsSuffix}
                   - name: CLAUDE_AGENT_GRAFANA_CA_FILE
                     value: /etc/ssl/certs/custom-ca.crt
+                # In the kind cluster the ingress domain resolves to the Mac's loopback, so send Grafana's ingress name
+                # to the ingress Service's ClusterIP, as the vault chart does. Needs the arc-runners chart's
+                # runner.hostAliases, pc-dae-gitops/mac-k8s#158
+                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
@@ -912,11 +932,13 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The key is the environment variable
-          # mcp-grafana reads, runner.envFromSecrets passes it as is. Set CLAUDE_GRAFANA_VIEWER_TOKEN in your bash profile
+          # A token of a service account with the Viewer role in this cluster's Grafana, the grafana app, for the agent's
+          # read-only Grafana MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Not
+          # CLAUDE_GRAFANA_VIEWER_TOKEN, the EKS cluster's Grafana's, as a token only works in the Grafana that made it.
+          # The key is the environment variable mcp-grafana reads, runner.envFromSecrets passes it as is. Set
+          # CLAUDE_KIND_GRAFANA_VIEWER_TOKEN in your bash profile
           claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_KIND_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           gitops-read:
@@ -937,9 +959,9 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
-              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates, e.g. the EKS
-              # cluster's Grafana's: the apps ResourceSet copies its ConfigMap into the namespace. Added to the trust
-              # store, mounted at /etc/ssl/certs/custom-ca.crt
+              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates: the apps
+              # ResourceSet copies its ConfigMap into the namespace. Added to the trust store, mounted at
+              # /etc/ssl/certs/custom-ca.crt
               customCA:
                 enabled: true
                 configMapName: ${vaultCaConfigMap:=local-ca}
@@ -998,11 +1020,19 @@ spec:
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
-                  # The EKS target cluster's Grafana, its ingress, whose certificate is from the local CA, customCA
+                  # This cluster's Grafana, its ingress, which has the alerts the agent triages and is there when the
+                  # EKS target cluster isn't, #283. Its certificate is from the local CA, customCA
                   - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: https://grafana.${targetDnsSuffix}
+                    value: https://grafana.${dnsSuffix}
                   - name: CLAUDE_AGENT_GRAFANA_CA_FILE
                     value: /etc/ssl/certs/custom-ca.crt
+                # In the kind cluster the ingress domain resolves to the Mac's loopback, so send Grafana's ingress name
+                # to the ingress Service's ClusterIP, as the vault chart does. Needs the arc-runners chart's
+                # runner.hostAliases, pc-dae-gitops/mac-k8s#158
+                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
@@ -1026,11 +1056,13 @@ spec:
             github_app_id: ${GITHUB_ARC_RUNNERS_APP_ID}
             github_app_private_key: ${GITHUB_ARC_RUNNERS_APP_PRIVATE_KEY}
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The key is the environment variable
-          # mcp-grafana reads, runner.envFromSecrets passes it as is. Set CLAUDE_GRAFANA_VIEWER_TOKEN in your bash profile
+          # A token of a service account with the Viewer role in this cluster's Grafana, the grafana app, for the agent's
+          # read-only Grafana MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Not
+          # CLAUDE_GRAFANA_VIEWER_TOKEN, the EKS cluster's Grafana's, as a token only works in the Grafana that made it.
+          # The key is the environment variable mcp-grafana reads, runner.envFromSecrets passes it as is. Set
+          # CLAUDE_KIND_GRAFANA_VIEWER_TOKEN in your bash profile
           claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_KIND_GRAFANA_VIEWER_TOKEN}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
           gitops-read:
@@ -1051,9 +1083,9 @@ spec:
               runnerImage: paulcarltondae/arc-runner:0.7.0
               storageClass: ${storageClass}
               clusterType: ${clusterType}
-              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates, e.g. the EKS
-              # cluster's Grafana's: the apps ResourceSet copies its ConfigMap into the namespace. Added to the trust
-              # store, mounted at /etc/ssl/certs/custom-ca.crt
+              # Trust the local CA, resources/CA.cer, which issues both clusters' ingress certificates: the apps
+              # ResourceSet copies its ConfigMap into the namespace. Added to the trust store, mounted at
+              # /etc/ssl/certs/custom-ca.crt
               customCA:
                 enabled: true
                 configMapName: ${vaultCaConfigMap:=local-ca}
@@ -1112,11 +1144,19 @@ spec:
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
-                  # The EKS target cluster's Grafana, its ingress, whose certificate is from the local CA, customCA
+                  # This cluster's Grafana, its ingress, which has the alerts the agent triages and is there when the
+                  # EKS target cluster isn't, #283. Its certificate is from the local CA, customCA
                   - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: https://grafana.${targetDnsSuffix}
+                    value: https://grafana.${dnsSuffix}
                   - name: CLAUDE_AGENT_GRAFANA_CA_FILE
                     value: /etc/ssl/certs/custom-ca.crt
+                # In the kind cluster the ingress domain resolves to the Mac's loopback, so send Grafana's ingress name
+                # to the ingress Service's ClusterIP, as the vault chart does. Needs the arc-runners chart's
+                # runner.hostAliases, pc-dae-gitops/mac-k8s#158
+                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
