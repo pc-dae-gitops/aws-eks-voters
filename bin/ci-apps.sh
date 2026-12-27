@@ -99,7 +99,10 @@
 #    defaults 80, 75 and 15: above it the Go GC doesn't work until the limiter is already refusing data, and the kind
 #    cluster's gateway refused most of its data for days, aws-eks-voters#158. When rendered, the gateway StatefulSet's
 #    GOMEMLIMIT is goMemLimitPercentage of its memory limit, and the gateway-collector ConfigMap's memory_limiter has
-#    the release's percentages.
+#    the release's percentages. goMemLimitPercentage is also at least OTEL_GATEWAY_ALERT_HEADROOM points below
+#    Grafana's KubeContainerMemoryHigh threshold, OTEL_GATEWAY_ALERT_PERCENT of the memory limit: the Go GC lets the
+#    heap grow to GOMEMLIMIT, and the working set is the heap and more, so with GOMEMLIMIT at the threshold the kind
+#    cluster's gateway sat at it and the alert fired whenever it had a backlog, aws-eks-voters#244.
 #  - Every otel gateway chart release that turns on the pprof extension, pprof.enabled, keeps its endpoint on the
 #    loopback interface, localhost or 127.0.0.1 with a port, the chart's default localhost:1777: its profiles aren't
 #    authenticated, aws-eks-voters#235. When rendered, the gateway-collector ConfigMap's pprof extension has that
@@ -151,6 +154,10 @@ OTEL_GATEWAY_CHART="./otel/gateway/collector"
 OTEL_GATEWAY_DEFAULTS=(80 75 15)
 # The otel gateway chart's default pprof.endpoint
 OTEL_GATEWAY_PPROF_ENDPOINT="localhost:1777"
+# The observability grafana chart's alerting.rules.resources.containerMemory.percent, KubeContainerMemoryHigh, and
+# how far below it a tuned gateway's GOMEMLIMIT must be, for what the working set holds besides the Go heap
+OTEL_GATEWAY_ALERT_PERCENT=70
+OTEL_GATEWAY_ALERT_HEADROOM=5
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
     gateway)
 # Minimum requests, <component>:<millicores>:<Mi>, for a distributed Loki's components on a cluster that isn't kind
@@ -799,7 +806,8 @@ function loki_pattern_timeouts() {
 }
 
 # otel_gateway_memory <apps.yaml>: the otel gateway chart releases that set goMemLimitPercentage or memoryLimiter with
-# GOMEMLIMIT above the memory_limiter's soft limit, limitPercentage - spikeLimitPercentage
+# GOMEMLIMIT above the memory_limiter's soft limit, limitPercentage - spikeLimitPercentage, or too close to
+# KubeContainerMemoryHigh's threshold
 function otel_gateway_memory() {
     local apps="$1" release gomem limit spike
     # shellcheck disable=SC2016 # $app is a yq variable
@@ -815,6 +823,12 @@ function otel_gateway_memory() {
             fail "${apps}: ${release}'s goMemLimitPercentage ${gomem} is above the memory_limiter's soft limit," \
                 "limitPercentage ${limit} - spikeLimitPercentage ${spike} = $((limit - spike)), so the Go GC only" \
                 "works once data is already refused, set it at or below $((limit - spike)), or 0"
+        elif ((gomem > OTEL_GATEWAY_ALERT_PERCENT - OTEL_GATEWAY_ALERT_HEADROOM)); then
+            fail "${apps}: ${release}'s goMemLimitPercentage ${gomem} is above" \
+                "$((OTEL_GATEWAY_ALERT_PERCENT - OTEL_GATEWAY_ALERT_HEADROOM)), less than" \
+                "${OTEL_GATEWAY_ALERT_HEADROOM} below KubeContainerMemoryHigh's ${OTEL_GATEWAY_ALERT_PERCENT}% of the" \
+                "memory limit, so the Go GC lets the gateway's heap sit at the alert's threshold, aws-eks-voters#244," \
+                "set it at or below $((OTEL_GATEWAY_ALERT_PERCENT - OTEL_GATEWAY_ALERT_HEADROOM)), or 0"
         fi
     done < <(CHART="${OTEL_GATEWAY_CHART}" GOMEM="${OTEL_GATEWAY_DEFAULTS[0]}" LIMIT="${OTEL_GATEWAY_DEFAULTS[1]}" \
         SPIKE="${OTEL_GATEWAY_DEFAULTS[2]}" yq -r '
