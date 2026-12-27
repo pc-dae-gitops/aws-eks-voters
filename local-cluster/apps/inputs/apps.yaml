@@ -448,6 +448,15 @@ spec:
           - name: arc-controller
             chart: ./local-cluster/apps/arc-runners-controller/chart
 
+      # The arc-runners chart prints each runner's diagnostic log, Runner.Listener's and Runner.Worker's _diag logs, to
+      # stdout by default, runner.env.printLogToStdout "1", about 20,000 lines a job, which the OTel collectors ship to
+      # Loki. Loki detects the level of a line with no level field from its words, so the many INFO lines that contain
+      # "error", e.g. "Register action command extension for command error" and "errorMessages": [], count as errors,
+      # and any job longer than about 5 minutes fired KubePodLogErrors for its runner pod, #118 on the EKS cluster and
+      # #295 here, where an alert issue's agent run could fire the alert again. So every runner set here sets
+      # printLogToStdout "0". The runner still prints its status, e.g. Running job and Job completed, and the jobs' logs
+      # are in GitHub Actions
+
       - name: pc-dae-observability-local-runners
         namespace: arc-pc-dae-observability-runners
         source:
@@ -483,6 +492,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
@@ -535,6 +547,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
@@ -587,6 +602,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
@@ -641,6 +659,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 # A persistent cache for the jobs' Go, Maven, npm and pip downloads and builds, see the arc-runners
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
@@ -726,6 +747,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
@@ -840,6 +864,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
@@ -954,6 +981,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
@@ -1068,6 +1098,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 serviceAccountName: claude-runner-sa
                 jobPodRbac: false
                 # Builds images with the rootless BuildKit sidecar, at BUILDKIT_HOST, see the comment above the Claude agent
@@ -1236,6 +1269,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
                 # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
                 # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it
@@ -1303,6 +1339,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
                 # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
                 # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it
@@ -1373,6 +1412,9 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
+                env:
+                  printLogToStdout: "0"
                 # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
                 # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
                 # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it

@@ -63,10 +63,10 @@
 #    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
 #    chart's default requests, 500m and 1Gi, reserved so much of the EKS cluster's CPU that its CD runners couldn't be
 #    scheduled. When rendered, the listener container has those requests, and requests no more than 100m CPU.
-#  - On a cluster that isn't kind, every arc-runners chart release sets runner.env.printLogToStdout "0" or "false": the
-#    chart's default, "1", prints the runner's diagnostic log to stdout, about 20,000 lines a job, which Loki ingests, and
-#    Loki takes its INFO lines that contain "error" as errors, so every job longer than about 5 minutes fired
-#    KubePodLogErrors for its runner pod. When rendered, the runner container's ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT is
+#  - On any cluster, every arc-runners chart release sets runner.env.printLogToStdout "0" or "false": the chart's
+#    default, "1", prints the runner's diagnostic log to stdout, about 20,000 lines a job, which Loki ingests, and Loki
+#    takes its INFO lines that contain "error" as errors, so every job longer than about 5 minutes fired
+#    KubePodLogErrors for its runner pod, on the EKS cluster, #118, and on the kind cluster, #295. When rendered, the runner container's ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT is
 #    that value.
 #  - On a cluster that isn't kind, every arc-runners chart release with runner.buildkit.enabled sets
 #    runner.buildkit.resources.limits.cpu, no more than 2 CPUs: the chart's default, 4, is a whole t3.xlarge node, and a
@@ -645,13 +645,12 @@ function listener() {
             (.values.listener.resources.requests.memory // "" | tostring)] | @tsv' "${apps}")
 }
 
-# stdout_log <apps.yaml> <cluster-config.yaml>: on a cluster that isn't kind, the arc-runners chart releases that don't
-# set runner.env.printLogToStdout "0" or "false". The chart's default prints the runner's diagnostic log to stdout, and
-# Loki counts its INFO lines that contain "error" as errors, firing KubePodLogErrors for every long job's runner pod
+# stdout_log <apps.yaml>: the arc-runners chart releases that don't set runner.env.printLogToStdout "0" or "false", on
+# any cluster, as the kind cluster's logs go to Loki too, #295. The chart's default prints the runner's diagnostic log
+# to stdout, and Loki counts its INFO lines that contain "error" as errors, firing KubePodLogErrors for every long
+# job's runner pod
 function stdout_log() {
-    local apps="$1" kind release
-    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
-    [[ "${kind}" != "true" ]] || return 0
+    local apps="$1" release
     # shellcheck disable=SC2016 # $app is a yq variable
     while read -r release; do
         [[ -n "${release}" ]] || continue
@@ -1149,15 +1148,13 @@ function release() {
                 "none or more than ${LISTENER_MAX_CPU_MILLICORES}m"
     fi
 
-    # On a cluster that isn't kind, the runner container doesn't print the runner's diagnostic log to stdout
-    if [[ "$(yq -r '.data.kindCluster // "false"' "${cluster_config}")" != "true" ]]; then
-        local stdout_log
-        stdout_log="$(yq -r '[.spec.containers[] | select(.name == "runner") | .env // [] | .[] |
-            select(.name == "ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT") | .value // ""] | .[0] // ""' "${dir}/pod.yaml")"
-        [[ "${stdout_log}" == "0" || "${stdout_log}" == "false" ]] ||
-            fail "${apps}: ${app}, release ${name}: the runner container's ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT is" \
-                "\"${stdout_log}\", not \"0\" or \"false\""
-    fi
+    # On any cluster, the runner container doesn't print the runner's diagnostic log to stdout
+    local stdout_log
+    stdout_log="$(yq -r '[.spec.containers[] | select(.name == "runner") | .env // [] | .[] |
+        select(.name == "ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT") | .value // ""] | .[0] // ""' "${dir}/pod.yaml")"
+    [[ "${stdout_log}" == "0" || "${stdout_log}" == "false" ]] ||
+        fail "${apps}: ${app}, release ${name}: the runner container's ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT is" \
+            "\"${stdout_log}\", not \"0\" or \"false\""
 
     # A release with BuildKit has the buildkit container
     if [[ "$(yq -r '.runner.buildkit.enabled // false' "${dir}/values.yaml")" == "true" ]]; then
@@ -1500,7 +1497,7 @@ for apps in "${apps_files[@]}"; do
         claude_access "${apps}" "${cluster_config}"
         session_store "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
-        stdout_log "${apps}" "${cluster_config}"
+        stdout_log "${apps}"
         buildkit_limits "${apps}" "${cluster_config}"
         loki_requests "${apps}" "${cluster_config}"
         loki_limits "${apps}"

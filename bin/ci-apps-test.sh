@@ -8,8 +8,8 @@
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
 # cluster that isn't kind without listener requests or with a listener CPU request over 100m, a BuildKit runner set on a
-# cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a runner set on a cluster that isn't
-# kind that prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a Claude agent
+# cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a runner set on any cluster that
+# prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a Claude agent
 # runner set without the Grafana Viewer token, CLAUDE_AGENT_GRAFANA_URL, the CA for Grafana's ingress, on a kind cluster
 # targetReader, or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces,
 # an EKS config naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one
@@ -82,7 +82,7 @@ CONFIG
 }
 
 # app <name> <values YAML, indented for a release's values> [<secrets YAML, indented for an app's secrets>]
-function app() {
+function app_raw() {
     cat <<APP
 apiVersion: fluxcd.controlplane.io/v1
 kind: ResourceSetInputProvider
@@ -110,6 +110,13 @@ ${3:-}
 ${RUNNER_IMAGE-              runnerImage: paulcarltondae/arc-runner:0.5.0}
 $2
 APP
+}
+
+# app <app arguments>: app_raw's runner set with runner.env.printLogToStdout "0", which every cluster's runner sets
+# need, unless its values already set it
+function app() {
+    app_raw "$@" | yq 'with(.spec.defaultValues.apps[].releases[] | select(.chart == "./local-cluster/apps/arc-runners/chart") |
+        .values | select((.runner.env // {}) | has("printLogToStdout") | not); .runner.env.printLogToStdout = "0")'
 }
 
 BUILDKIT='              runner:
@@ -239,19 +246,28 @@ ${CACHE}" | cluster eks-cache "" false)"
 expect pass "a runner set without the cache on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app example "${EKS_RUNNER}" | cluster eks-no-cache "" false)"
 
-expect pass "a kind cluster's runner set that prints its diagnostic log to stdout" "${ROOT_DIR}/bin/ci-apps.sh" \
-    --policy-only "$(app example "" | cluster kind-stdout-log)"
+# Every cluster's runner sets, kind's too, #295, must not print the runner's diagnostic log to stdout
+expect fail "a kind cluster's runner set without runner.env.printLogToStdout" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app_raw example "" | cluster kind-stdout-log)"
 expect fail "a runner set without runner.env.printLogToStdout on a cluster that isn't kind" \
-    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(app example "${LISTENER}" | cluster eks-stdout-log "" false)"
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(app_raw example "${LISTENER}" | cluster eks-stdout-log "" false)"
 for value in '"0"' 0 false '"false"'; do
+    expect pass "a kind cluster's runner set with runner.env.printLogToStdout ${value}" \
+        "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app_raw example "              runner:
+${NO_STDOUT_LOG/\"0\"/${value}}" | cluster "kind-stdout-log-${value//\"/q}")"
     expect pass "a runner set with runner.env.printLogToStdout ${value} on a cluster that isn't kind" \
         "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-        "$(app example "${EKS_RUNNER/\"0\"/${value}}" | cluster "eks-stdout-log-${value//\"/q}" "" false)"
+        "$(app_raw example "${EKS_RUNNER/\"0\"/${value}}" | cluster "eks-stdout-log-${value//\"/q}" "" false)"
 done
 for value in '"1"' 1 true '""'; do
+    expect fail "a kind cluster's runner set with runner.env.printLogToStdout ${value}" \
+        "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+        "$(app_raw example "              runner:
+${NO_STDOUT_LOG/\"0\"/${value}}" | cluster "kind-stdout-log-${value//\"/q}")"
     expect fail "a runner set with runner.env.printLogToStdout ${value} on a cluster that isn't kind" \
         "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-        "$(app example "${EKS_RUNNER/\"0\"/${value}}" | cluster "eks-stdout-log-${value//\"/q}" "" false)"
+        "$(app_raw example "${EKS_RUNNER/\"0\"/${value}}" | cluster "eks-stdout-log-${value//\"/q}" "" false)"
 done
 
 expect pass "a kind cluster's runner set without listener requests" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
