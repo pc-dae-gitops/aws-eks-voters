@@ -154,7 +154,7 @@ The kind cluster now has:
   | otel-cluster | 256Mi | 768Mi |
   | otel-gateway | 200Mi | 1536Mi |
   | Mimir, monolithic, see [#251](https://github.com/pc-dae-gitops/aws-eks-voters/issues/251) | 512Mi | 1.5Gi |
-  | Loki, see [#202](https://github.com/pc-dae-gitops/aws-eks-voters/issues/202) | 768Mi | 2Gi |
+  | Loki, see [#202](https://github.com/pc-dae-gitops/aws-eks-voters/issues/202) and [#238](https://github.com/pc-dae-gitops/aws-eks-voters/issues/238) | 1536Mi | 2560Mi |
   | Grafana | 256Mi | 1Gi |
 
   The gateway's `memory_limiter` refuses data above its soft limit. The chart's default is 60% of the memory limit, and the gateway stayed above it and refused most of its data, [#158](https://github.com/pc-dae-gitops/aws-eks-voters/issues/158). So the kind cluster's gateway sets `memoryLimiter.spikeLimitPercentage: 5`, which puts the soft limit at 70%, about 1075Mi, and `goMemLimitPercentage: 70`, so the Go GC works harder before data is refused. The node and cluster collectors send two requests at a time to the gateway, not eight, which limits what a replay of their queues has in flight in it. `bin/ci-apps.sh` checks that a gateway that sets these keeps `GOMEMLIMIT` at or below the soft limit. See "A gateway that refuses all data" in the observability repository's `otel/README.md`.
@@ -168,11 +168,13 @@ The kind cluster now has:
   | CD, `cd-*` | 1, was 3 | 512Mi | 2Gi |
   | CD's BuildKit sidecar | | 2Gi | 6Gi |
 
-`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 5.7Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 11.0Gi.
+`bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 6.5Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 11.7Gi.
 
 Mimir, the observability mimir chart's `mode: monolithic`, one process with its blocks on a 10Gi volume and 14 days' retention, requests 512Mi and is limited to 1.5Gi, not the chart's 2Gi, with `GOMEMLIMIT` at 85% of the limit. It replaced a VictoriaMetrics VMSingle, [#251](https://github.com/pc-dae-gitops/aws-eks-voters/issues/251), which requested 768Mi with the same limit, as it used up to 950Mi after the Mac woke from sleep, while it ingested the metrics the collectors queued, [#176](https://github.com/pc-dae-gitops/aws-eks-voters/issues/176). Mimir's ingester holds the last two hours' series in memory, so check its use with `kubectl -n mimir top pod mimir-0` after a few days, and after the Mac wakes, and raise the request if it stays above it.
 
 Grafana requests 256Mi and is limited to 1280Mi, not 1Gi. It uses about 450Mi to 520Mi, and peaks above 700Mi, most likely while it evaluates the alert rules and loads dashboards, which fired the KubeContainerMemoryHigh alert, above 70% of the limit, [#186](https://github.com/pc-dae-gitops/aws-eks-voters/issues/186) and [#234](https://github.com/pc-dae-gitops/aws-eks-voters/issues/234). Raising the limit doesn't change its request, so the pods still fit as before.
+
+Loki requests 1536Mi and is limited to 2560Mi, so the upstream chart sets `GOMEMLIMIT` to 2176MiB, 85% of the limit. At a 2Gi limit it used about 1650Mi after a few hours, close to its 1740MiB `GOMEMLIMIT`, so the Go GC took its CPU, and its gRPC calls to its own pattern ingester and ingester timed out, more each hour, which fired `KubePodLogErrors` for `loki-0`, [#238](https://github.com/pc-dae-gitops/aws-eks-voters/issues/238).
 
 Set Docker Desktop's resources, in Settings > Resources > Advanced, before you create the cluster:
 
