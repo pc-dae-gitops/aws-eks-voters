@@ -408,13 +408,15 @@ function target_reader() {
 # the claude-grafana-viewer-token secret, from an environment variable, in runner.envFromSecrets, and
 # CLAUDE_AGENT_GRAFANA_URL, an http(s) URL, in runner.extraEnv; with an https URL, customCA.enabled and
 # CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster,
-# targetReader.enabled. On a cluster that isn't kind, AWS_REGION in runner.extraEnv, as EKS Pod Identity doesn't set it,
-# and its namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default local-cluster/flux/eks-config.yaml
+# targetReader.enabled, and a Grafana URL that isn't the target cluster's, under targetDnsSuffix: the kind cluster's
+# agents triage its own Grafana's alerts, and the target may not exist, #283. On a cluster that isn't kind, AWS_REGION
+# in runner.extraEnv, as EKS Pod Identity doesn't set it, and its namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default local-cluster/flux/eks-config.yaml
 # beside the cluster's folder, when it exists, which names no namespace without a claude-* app
 function claude_access() {
     local apps="$1" kind eks_config namespaces release namespace secret env_from url ca_file custom_ca target_reader
-    local region ns
+    local region ns target_dns
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    target_dns="$(yq -r '.data.targetDnsSuffix // ""' "$2")"
     eks_config="${EKS_CONFIG:-$(dirname "$(dirname "$(dirname "$(dirname "$(dirname "${apps}")")")")")/local-cluster/flux/eks-config.yaml}"
     namespaces=""
     if [[ "${kind}" != "true" && -f "${eks_config}" ]]; then
@@ -440,6 +442,11 @@ function claude_access() {
             [[ "${target_reader}" == "true" ]] ||
                 fail "${apps}: ${release} doesn't set targetReader.enabled, the agent can't read the EKS target cluster" \
                     "or its AWS account"
+            # shellcheck disable=SC2016 # Flux's variable, substituted by deploy-apps.sh, not the shell
+            if [[ "${url}" == *'${targetDnsSuffix'* || (-n "${target_dns}" && "${url}" == *"${target_dns}"*) ]]; then
+                fail "${apps}: ${release}'s CLAUDE_AGENT_GRAFANA_URL, ${url}, is the target cluster's Grafana, use this" \
+                    "cluster's, e.g. http://grafana.grafana.svc: its alerts are this cluster's, and the target may not exist"
+            fi
         else
             [[ -n "${region}" ]] ||
                 fail "${apps}: ${release} doesn't set AWS_REGION in runner.extraEnv, EKS Pod Identity doesn't set it"
