@@ -1231,6 +1231,11 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
+                # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
+                # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it
+                priorityClass:
+                  create: true
                 envFromSecrets:
                   - dockerhub-credentials
                 # The runner only drives the build, BuildKit runs it. The chart's default request is 2Gi and its
@@ -1293,6 +1298,11 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
+                # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
+                # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it
+                priorityClass:
+                  create: true
                 envFromSecrets:
                   - dockerhub-credentials
                 # The runner only drives the build, BuildKit runs it. The chart's default request is 2Gi and its
@@ -1358,6 +1368,11 @@ spec:
                     cpu: 25m
                     memory: 64Mi
               runner:
+                # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
+                # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
+                # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it
+                priorityClass:
+                  create: true
                 envFromSecrets:
                   - dockerhub-credentials
                 # The runner only drives the build, BuildKit runs it. The chart's default request is 2Gi and its

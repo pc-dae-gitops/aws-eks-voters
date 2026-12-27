@@ -6,7 +6,10 @@
 #    runner.buildkit.enabled, the rootless BuildKit sidecar, not the general runner sets, and every claude-* app's
 #    arc-runners chart releases set it, so the agent can build images to check a change before it pushes, see the
 #    comments in the clusters' apps.yaml. When rendered, a release with runner.buildkit.enabled has the buildkit
-#    container.
+#    container. Only the cd-* apps set runner.priorityClass, every cd-* app's arc-runners chart releases set
+#    runner.priorityClass.create, so their pods are scheduled ahead of the agent and CI runners' on a full node and
+#    merged releases are published, pc-dae-gitops/mac-k8s#152. When rendered with a chart that declares
+#    runner.priorityClass, such a release has its PriorityClass and the runner pod its priorityClassName.
 #  - Every arc-runners chart release sets runnerImage: the chart's default image, paulcarltondae/arc-runner:<tag>, isn't
 #    always published, and is prefixed with the cluster-config's registry.
 #  - No app's config or release values use the kind cluster's local registry, localhost[:<port>]/..., which only has the
@@ -270,6 +273,27 @@ function policy() {
     while read -r app; do
         [[ -n "${app}" ]] || continue
         fail "${apps}: ${app} doesn't set runner.buildkit.enabled, the Claude agent builds images to check its changes"
+    done <<<"${offenders}"
+
+    offenders="$(yq -r '
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^cd-") | not) |
+        select([.releases // [] | .[] | select(.values.runner | has("priorityClass"))] | length > 0) |
+        .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} sets runner.priorityClass, only the cd-* apps' runners go ahead of the others," \
+            "pc-dae-gitops/mac-k8s#152"
+    done <<<"${offenders}"
+
+    # shellcheck disable=SC2016 # $app is a yq variable
+    offenders="$(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^cd-")) | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and .values.runner.priorityClass.create != true) |
+        $app.name + ", release " + .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} doesn't set runner.priorityClass.create, the CD runners must be scheduled ahead of the" \
+            "agent and CI runners, pc-dae-gitops/mac-k8s#152"
     done <<<"${offenders}"
 
     # shellcheck disable=SC2016 # $app is a yq variable
@@ -1091,6 +1115,24 @@ function release() {
         [[ -n "$(yq -r '[(.spec.initContainers // []), (.spec.containers // [])] | flatten | .[] |
             select(.name == "buildkit") | .name' "${dir}/pod.yaml" | head -n 1)" ]] ||
             fail "${apps}: ${app}, release ${name}: runner.buildkit.enabled, but the runner pod has no buildkit container"
+    fi
+
+    # A release with runner.priorityClass.create has its PriorityClass, and the runner pod its priorityClassName, once
+    # the chart declares runner.priorityClass, pc-dae-gitops/mac-k8s#155
+    if [[ "$(yq -r '.runner.priorityClass.create // false' "${dir}/values.yaml")" == "true" ]]; then
+        if [[ "$(yq -r '.runner | has("priorityClass")' "${chart}/values.yaml")" != "true" ]]; then
+            echo "    The arc-runners chart at ${MAC_K8S_DIR:-${MAC_K8S_REF}} has no runner.priorityClass yet," \
+                "pc-dae-gitops/mac-k8s#155, not checking the PriorityClass"
+        else
+            local priority_class
+            priority_class="$(yq -r 'select(.kind == "PriorityClass") | .metadata.name' "${dir}/wrapper.yaml")"
+            [[ -n "${priority_class}" ]] ||
+                fail "${apps}: ${app}, release ${name}: runner.priorityClass.create, but no PriorityClass"
+            [[ -n "${priority_class}" &&
+                "$(yq -r '.spec.priorityClassName // ""' "${dir}/pod.yaml")" == "${priority_class}" ]] ||
+                fail "${apps}: ${app}, release ${name}: the runner pod's priorityClassName isn't the release's" \
+                    "PriorityClass, ${priority_class:-none}"
+        fi
     fi
 
     # On a cluster that isn't kind, a release with BuildKit limits its container to BUILDKIT_MAX_CPU_MILLICORES

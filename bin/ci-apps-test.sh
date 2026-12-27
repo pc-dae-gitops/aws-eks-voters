@@ -2,7 +2,8 @@
 
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
 # and a general app with BuildKit, a non-CD app, a Claude agent one too, with the Docker Hub credentials, a Claude agent
-# runner set without BuildKit, a runner set without runnerImage or with an image in the kind cluster's local registry, a
+# runner set without BuildKit, a cd-* app without runner.priorityClass.create, a non-CD app with runner.priorityClass,
+# a runner set without runnerImage or with an image in the kind cluster's local registry, a
 # Claude agent runner set without runner.resources' requests and limits, a voters app
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
 # runner.cache.enabled, a non-Claude app or an app on a cluster that isn't kind with targetReader, a runner set on a
@@ -115,14 +116,30 @@ BUILDKIT='              runner:
 ENV_FROM='              runner:
                 envFromSecrets:
                   - dockerhub-credentials'
+# The cd-* apps' runner sets schedule their pods first, appended to a runner: block
+PRIORITY='                priorityClass:
+                  create: true'
 SECRET='          dockerhub-credentials:
             DOCKERHUB_USERNAME: example'
 
 expect pass "the repository's apps" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only
 expect pass "a cd-* app with BuildKit and the Docker Hub credentials" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app cd-example "${BUILDKIT}
+${PRIORITY}
                 envFromSecrets:
                   - dockerhub-credentials" "${SECRET}" | cluster cd)"
+expect fail "a cd-* app without runner.priorityClass.create" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app cd-example "${BUILDKIT}" | cluster cd-no-priority)"
+expect fail "a cd-* app with runner.priorityClass.create false" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app cd-example "${BUILDKIT}
+${PRIORITY/true/false}" | cluster cd-priority-off)"
+expect fail "a general app with runner.priorityClass.create" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "${BUILDKIT/buildkit:/cache:}
+${PRIORITY}" | cluster priority)"
+expect fail "an arc-* app with runner.priorityClass.name" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app arc-example "${BUILDKIT/buildkit:/cache:}
+                priorityClass:
+                  name: example" | cluster arc-priority)"
 expect fail "a general app with BuildKit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app example "${BUILDKIT}" | cluster buildkit)"
 expect fail "an arc-* app with BuildKit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
@@ -200,7 +217,8 @@ CACHE='              runner:
 expect pass "a kind cluster's runner set with runner.cache.enabled" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app example "${CACHE}" | cluster cache)"
 expect fail "a cd-* app with runner.cache.enabled" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app cd-example "${CACHE}" | cluster cd-cache)"
+    "$(app cd-example "${CACHE}
+${PRIORITY}" | cluster cd-cache)"
 # A cluster that isn't kind's runner sets must set small listener requests, and not print the runner's diagnostic log
 # to stdout
 LISTENER='              listener:
@@ -258,13 +276,16 @@ ${BUILDKIT}
                   resources:
                     limits:
                       cpu: \"2\"
-${NO_STDOUT_LOG}"
+${NO_STDOUT_LOG}
+${PRIORITY}"
 expect pass "a kind cluster's cd-* app with BuildKit and no BuildKit CPU limit" "${ROOT_DIR}/bin/ci-apps.sh" \
-    --policy-only "$(app cd-example "${BUILDKIT}" | cluster kind-buildkit-no-limit)"
+    --policy-only "$(app cd-example "${BUILDKIT}
+${PRIORITY}" | cluster kind-buildkit-no-limit)"
 expect fail "a cd-* app with BuildKit and no BuildKit CPU limit on a cluster that isn't kind" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app cd-example "${LISTENER}
-${BUILDKIT}" | cluster eks-buildkit-no-limit "" false)"
+${BUILDKIT}
+${PRIORITY}" | cluster eks-buildkit-no-limit "" false)"
 for cpu in '"2"' 2 1500m 0.5; do
     expect pass "a cd-* app with a ${cpu} BuildKit CPU limit on a cluster that isn't kind" \
         "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
@@ -282,7 +303,10 @@ TARGET_READER="${RESOURCES}
 expect pass "a kind cluster's Claude agent runner set with targetReader" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster target-reader)"
 expect fail "a non-Claude runner set with targetReader" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app cd-example "${TARGET_READER}" | cluster cd-target-reader)"
+    "$(app cd-example "${RESOURCES}
+${PRIORITY}
+              targetReader:
+                enabled: true" | cluster cd-target-reader)"
 expect fail "a Claude agent runner set with targetReader on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app claude-example "${LISTENER}
 ${TARGET_READER}" | cluster eks-target-reader "" false)"
