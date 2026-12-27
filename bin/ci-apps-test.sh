@@ -26,7 +26,8 @@
 # its limit or a percentage that isn't a number, or that turns on pprof on an endpoint off the loopback interface, a
 # kind cluster's mimir release that isn't monolithic, a victoria-metrics app or chart release on a kind cluster, a
 # monolithic mimir release whose chart renders the distributed Mimir, a HelmRelease of mimir-distributed, and no
-# StatefulSet mimir, as an observability main older than its mimir chart 0.2.0 does, a cluster-config
+# StatefulSet mimir, as an observability main older than its mimir chart 0.2.0 does, a kind cluster's grafana release
+# without grafana.persistence.enabled true, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
@@ -727,9 +728,29 @@ GRAFANA_GITHUB='              alerting:
                   enabled: true'
 GRAFANA_RULES='                rules:
                   enabled: true'
+# On a kind cluster it must also keep Grafana's database, with its alert state, on a volume, issue #268
+GRAFANA_PERSISTENCE='              grafana:
+                persistence:
+                  enabled: true'
 expect pass "a grafana release with GitHub alerting and alert rules" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(grafana_app "${GRAFANA_GITHUB}
-${GRAFANA_RULES}" | cluster grafana-alerting)"
+${GRAFANA_RULES}
+${GRAFANA_PERSISTENCE}" | cluster grafana-alerting)"
+expect fail "a kind cluster's grafana release without persistence" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(grafana_app "${GRAFANA_GITHUB}
+${GRAFANA_RULES}" | cluster kind-grafana-no-persistence)"
+if ! grep -q "grafana, release grafana doesn't set grafana.persistence.enabled: true" "${work}/output"; then
+    echo "FAIL: a kind cluster's grafana release without persistence: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a kind cluster's grafana release with persistence off" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(grafana_app "${GRAFANA_GITHUB}
+${GRAFANA_RULES}
+${GRAFANA_PERSISTENCE/true/false}" | cluster kind-grafana-persistence-off)"
+expect pass "a grafana release without persistence on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(grafana_app "${GRAFANA_GITHUB}
+${GRAFANA_RULES}" | cluster eks-grafana-no-persistence "" false)"
 expect fail "a grafana release without alerting" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(grafana_app '              datasources: {}' | cluster grafana-no-alerting)"
 if ! grep -q "grafana, release grafana doesn't turn on both alerting.github.enabled and alerting.rules.enabled" \

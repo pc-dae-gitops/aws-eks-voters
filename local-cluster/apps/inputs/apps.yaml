@@ -401,6 +401,12 @@ spec:
               grafana:
                 admin:
                   existingSecret: grafana-admin
+                # Keeps Grafana's database, with its alert state, on a volume. On the chart's emptyDir each restart of
+                # the Grafana pod forgot the alerts that were firing, so it never sent their resolved notifications and
+                # their issues were never closed, #268
+                persistence:
+                  enabled: true
+                  size: 1Gi
                 # The chart's are 512Mi and 2Gi, see the Memory section of README.md. 1280Mi, not 1Gi, see #234
                 resources:
                   requests:
