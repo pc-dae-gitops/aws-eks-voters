@@ -321,6 +321,15 @@ spec:
                   limits_config:
                     ingestion_rate_mb: 16
                     ingestion_burst_size_mb: 32
+                  # The pattern ingester, for Grafana's Logs Drilldown, keeps the patterns it mines from every log line
+                  # for retain_for, Loki's default is 3h. At 3h, with a 2Gi limit, they held 1.6GB of Loki's 2GB heap,
+                  # more than any other part of Loki: Loki ran above its GOMEMLIMIT and spent its CPU on garbage
+                  # collection, and its gRPC calls to its own pattern ingester and ingester timed out, which logged
+                  # errors and fired KubePodLogErrors, issues #200, #238 and #260. 1h keeps a third of them, so Logs
+                  # Drilldown shows patterns for the last hour only. bin/ci-apps.sh checks a kind cluster's monolithic
+                  # Loki keeps them for no more than 1h
+                  pattern_ingester:
+                    retain_for: 1h
 
       - name: grafana
         namespace: grafana
