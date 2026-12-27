@@ -62,6 +62,8 @@ jobs:
       - run: bin/ci-runner-image.sh
       # The voters apps' images, at their votersImageTag, are published on Docker Hub
       - run: bin/ci-voters-images.sh
+      # The claude-orchestrator releases pin the same x.y.z imageTag, published on Docker Hub, not the chart's latest
+      - run: bin/ci-orchestrator-image.sh
       # The kind cluster's configuration, resources/kind.yaml, has one node that reserves memory for the system, and its
       # apps fit in a 24GB Mac's memory, see the Memory section of README.md
       - run: bin/ci-tools.sh envsubst
@@ -118,3 +120,5 @@ jobs:
         run: bin/ci-local-memory-test.sh
       - name: Test bin/ci-orchestrator-merge.sh
         run: bin/ci-orchestrator-merge-test.sh
+      - name: Test bin/ci-orchestrator-image.sh
+        run: bin/ci-orchestrator-image-test.sh
