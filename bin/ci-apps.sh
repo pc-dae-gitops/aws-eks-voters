@@ -97,6 +97,10 @@
 #    metrics store is Mimir, issue #251. When rendered, a monolithic mimir release has the StatefulSet mimir and the
 #    Service mimir-gateway, and no HelmRelease of the upstream mimir-distributed chart, which is what an observability
 #    main older than the mimir chart's 0.2.0 renders, as it ignores mode.
+#  - On a kind cluster, every pc-dae/observability grafana chart release, chart ./grafana/grafana, sets
+#    grafana.persistence.enabled true: without it Grafana's database, which holds its alert state, is on an emptyDir,
+#    so each restart of the Grafana pod forgets the alerts that were firing, never sends their resolved notifications,
+#    and the alert workflow never closes their issues, issue #268.
 #  - Every pc-dae/observability otel gateway chart release, chart ./otel/gateway/collector, that sets
 #    goMemLimitPercentage or memoryLimiter keeps GOMEMLIMIT at or below the memory_limiter's soft limit,
 #    goMemLimitPercentage, 0 for none, no more than memoryLimiter.limitPercentage - spikeLimitPercentage, the chart's
@@ -153,6 +157,7 @@ BUILDKIT_MAX_CPU_MILLICORES=2000
 LOKI_CHART="./loki/loki"
 MIMIR_CHART="./mimir/mimir"
 VICTORIA_METRICS_CHART="./victoria-metrics/victoria-metrics"
+GRAFANA_CHART="./grafana/grafana"
 OTEL_GATEWAY_CHART="./otel/gateway/collector"
 # The otel gateway chart's defaults, goMemLimitPercentage, memoryLimiter.limitPercentage and spikeLimitPercentage
 OTEL_GATEWAY_DEFAULTS=(80 75 15)
@@ -757,6 +762,23 @@ function mimir_kind() {
     done < <(yq -r '.spec.defaultValues.apps // [] | .[] | select(.name == "victoria-metrics") | .name' "${apps}"
         CHART="${VICTORIA_METRICS_CHART}" yq -r '.spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] |
             .[] | select(.chart == strenv(CHART)) | $app.name + ", release " + .name' "${apps}")
+}
+
+# grafana_kind_persistence <apps.yaml> <cluster-config.yaml>: on a kind cluster, the grafana chart releases that don't
+# set grafana.persistence.enabled true, so a restart of Grafana loses its alert state and resolved notifications
+function grafana_kind_persistence() {
+    local apps="$1" kind release
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" == "true" ]] || return 0
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while read -r release; do
+        [[ -n "${release}" ]] || continue
+        fail "${apps}: ${release} doesn't set grafana.persistence.enabled: true, Grafana's alert state is lost when its" \
+            "pod restarts, and the issues of alerts that resolve meanwhile are never closed"
+    done < <(CHART="${GRAFANA_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and (.values.grafana.persistence.enabled // false | tostring) != "true") |
+        $app.name + ", release " + .name' "${apps}")
 }
 
 # mimir_rendered_monolithic <values.yaml> <rendered mimir chart> <description>: in monolithic mode, the chart rendered
@@ -1375,6 +1397,7 @@ for apps in "${apps_files[@]}"; do
         loki_pattern_timeouts "${apps}" "${cluster_config}"
         loki_kind_pattern_retention "${apps}" "${cluster_config}"
         mimir_kind "${apps}" "${cluster_config}"
+        grafana_kind_persistence "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue
