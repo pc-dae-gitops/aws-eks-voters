@@ -87,6 +87,12 @@
 #    connection_timeout and client_config.remote_timeout above Loki's defaults, 2s and 5s, unless it disables the
 #    pattern ingester: pushes of a batch of logs to a pattern ingester on a busy node took over 2s, and the distributors
 #    logged an error for each. When rendered, the Loki config has those timeouts.
+#  - On a kind cluster, every pc-dae/observability mimir chart release, chart ./mimir/mimir, sets mode monolithic, one
+#    Mimir process, as the distributed Mimir, with MinIO and Kafka, doesn't fit on the Mac, and no app releases the
+#    victoria-metrics chart, ./victoria-metrics/victoria-metrics, or is called victoria-metrics: the kind cluster's
+#    metrics store is Mimir, issue #251. When rendered, a monolithic mimir release has the StatefulSet mimir and the
+#    Service mimir-gateway, and no HelmRelease of the upstream mimir-distributed chart, which is what an observability
+#    main older than the mimir chart's 0.2.0 renders, as it ignores mode.
 #  - Every pc-dae/observability otel gateway chart release, chart ./otel/gateway/collector, that sets
 #    goMemLimitPercentage or memoryLimiter keeps GOMEMLIMIT at or below the memory_limiter's soft limit,
 #    goMemLimitPercentage, 0 for none, no more than memoryLimiter.limitPercentage - spikeLimitPercentage, the chart's
@@ -115,7 +121,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.17
+# Version: 1.18
 
 set -euo pipefail
 
@@ -134,6 +140,8 @@ SESSION_STORE_MOUNT_PATH="/var/run/secrets/claude-session-store"
 LISTENER_MAX_CPU_MILLICORES=100
 BUILDKIT_MAX_CPU_MILLICORES=2000
 LOKI_CHART="./loki/loki"
+MIMIR_CHART="./mimir/mimir"
+VICTORIA_METRICS_CHART="./victoria-metrics/victoria-metrics"
 OTEL_GATEWAY_CHART="./otel/gateway/collector"
 # The otel gateway chart's defaults, goMemLimitPercentage, memoryLimiter.limitPercentage and spikeLimitPercentage
 OTEL_GATEWAY_DEFAULTS=(80 75 15)
@@ -708,6 +716,45 @@ function loki_limits() {
     done
 }
 
+# mimir_kind <apps.yaml> <cluster-config.yaml>: on a kind cluster, the mimir chart releases that don't set mode
+# monolithic, and the victoria-metrics apps and chart releases: the kind cluster's metrics store is a monolithic Mimir
+function mimir_kind() {
+    local apps="$1" kind release
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" == "true" ]] || return 0
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while read -r release; do
+        [[ -n "${release}" ]] || continue
+        fail "${apps}: ${release} doesn't set mode: monolithic, the distributed Mimir, with MinIO and Kafka, doesn't" \
+            "fit on a kind cluster"
+    done < <(CHART="${MIMIR_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and (.values.mode // "") != "monolithic") | $app.name + ", release " + .name' \
+        "${apps}")
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while read -r release; do
+        [[ -n "${release}" ]] || continue
+        fail "${apps}: ${release} is VictoriaMetrics, a kind cluster's metrics store is the mimir app's monolithic Mimir"
+    done < <(yq -r '.spec.defaultValues.apps // [] | .[] | select(.name == "victoria-metrics") | .name' "${apps}"
+        CHART="${VICTORIA_METRICS_CHART}" yq -r '.spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] |
+            .[] | select(.chart == strenv(CHART)) | $app.name + ", release " + .name' "${apps}")
+}
+
+# mimir_rendered_monolithic <values.yaml> <rendered mimir chart> <description>: in monolithic mode, the chart rendered
+# the StatefulSet mimir and the Service mimir-gateway, and no HelmRelease of mimir-distributed, the distributed Mimir an
+# observability main older than the mimir chart's 0.2.0 renders whatever mode says
+function mimir_rendered_monolithic() {
+    [[ "$(yq -r '.mode // ""' "$1")" == "monolithic" ]] || return 0
+    [[ -n "$(yq ea -r 'select(.kind == "StatefulSet" and .metadata.name == "mimir") | .metadata.name' "$2")" ]] ||
+        fail "$3: mode is monolithic but there is no StatefulSet mimir, the observability repository's mimir chart" \
+            "is older than 0.2.0, see pc-dae/observability#46"
+    [[ -n "$(yq ea -r 'select(.kind == "Service" and .metadata.name == "mimir-gateway") | .metadata.name' "$2")" ]] ||
+        fail "$3: mode is monolithic but there is no Service mimir-gateway, which the otel gateway and Grafana use"
+    [[ -z "$(yq ea -r 'select(.kind == "HelmRelease" and .spec.chart.spec.chart == "mimir-distributed") |
+        .metadata.name' "$2")" ]] ||
+        fail "$3: mode is monolithic but the chart renders a HelmRelease of mimir-distributed, the distributed Mimir"
+}
+
 # seconds <duration>: a Go duration of whole hours, minutes and seconds, e.g. 1m30s, in seconds, or nothing if it isn't one
 function seconds() {
     local duration="$1" total=0
@@ -1106,6 +1153,9 @@ function source_release() {
     if [[ "${chart%/}" == "${OTEL_GATEWAY_CHART}" ]]; then
         otel_gateway_rendered_memory "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
     fi
+    if [[ "${chart%/}" == "${MIMIR_CHART}" ]]; then
+        mimir_rendered_monolithic "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
+    fi
 
     # The upstream charts the release's HelmReleases install, rendered with their values as Flux would. The resources
     # of operators' CRDs, e.g. the VMSingle, may have no published schema, so missing schemas are skipped
@@ -1229,6 +1279,7 @@ for apps in "${apps_files[@]}"; do
         loki_requests "${apps}" "${cluster_config}"
         loki_limits "${apps}"
         loki_pattern_timeouts "${apps}" "${cluster_config}"
+        mimir_kind "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
         continue

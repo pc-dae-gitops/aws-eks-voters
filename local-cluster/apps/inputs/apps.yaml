@@ -40,17 +40,18 @@ spec:
             # The API's admin user's password, it always wins, see the voters repository's voters-api/README.md
             ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD}
 
-      # Observability: the otel collectors send this cluster's metrics to the victoria-metrics app, a single node
-      # VMSingle, and its container logs and Kubernetes events to the loki app, a monolithic single binary Loki, and
-      # Grafana shows them, with the VictoriaMetrics, the default, and Loki data sources and the observability
-      # repository's dashboards. The charts are in the public pc-dae/observability repository, see its otel,
-      # victoria-metrics, loki and grafana READMEs. Their endpoints and Grafana's data source URLs are the charts'
-      # defaults, the services in the victoria-metrics and loki namespaces. Grafana is at https://grafana.${dnsSuffix},
-      # vmui at https://victoria-metrics.${dnsSuffix}/vmui/ and Loki's component status at https://loki.${dnsSuffix}.
+      # Observability: the otel collectors send this cluster's metrics to the mimir app, a monolithic Mimir, one
+      # process with filesystem storage, and its container logs and Kubernetes events to the loki app, a monolithic
+      # single binary Loki, and Grafana shows them, with the Mimir, the default, and Loki data sources and the
+      # observability repository's dashboards. There is no VictoriaMetrics, as on the EKS cluster, so the New Relic
+      # Comparison dashboards, which use MetricsQL, don't work. The charts are in the public pc-dae/observability
+      # repository, see its otel, mimir, loki and grafana READMEs. Their endpoints and Grafana's data source URLs are
+      # the charts' defaults, the services in the mimir and loki namespaces. Grafana is at https://grafana.${dnsSuffix},
+      # Mimir's API at https://mimir.${dnsSuffix}/prometheus/ and Loki's component status at https://loki.${dnsSuffix}.
       # To send to the EKS cluster's apps instead, see the mac-k8s README's apps section.
-      # They are the observability charts' single instance modes, not the EKS cluster's Mimir, VMCluster and distributed
-      # Loki, with smaller requests and limits than the charts' defaults, so they fit on a 24GB Mac with the runners,
-      # see the Memory section of README.md
+      # They are the observability charts' single instance modes, not the EKS cluster's distributed Mimir and Loki,
+      # with smaller requests and limits than the charts' defaults, so they fit on a 24GB Mac with the runners, see the
+      # Memory section of README.md
       - name: otel
         namespace: otel
         source:
@@ -59,10 +60,14 @@ spec:
           sourceGitHubRepo: observability
           sourceBranch: main
         config:
-          # Only to this cluster's VictoriaMetrics and Loki, not New Relic or Splunk
+          # Only to this cluster's Mimir and Loki, not New Relic or Splunk
           otelNewRelic: "false"
           otelSplunk: "false"
+          # Turns on otel-node's and otel-cluster's targets.victoriametrics, which makes them send the Prometheus format
+          # metrics to the gateway, see the observability repository's otel/README.md, "Mimir". The gateway sends them
+          # to Mimir only, otelMimir
           otelVictoriaMetrics: "true"
+          otelMimir: "true"
           otelLoki: "true"
           # kind-cluster.sh's metrics extra exposes kube-controller-manager and kube-scheduler's metrics
           otelControlPlaneComponents: "true"
@@ -122,18 +127,34 @@ spec:
                   enabled: ${otelNewRelic:=true}
                 splunk:
                   enabled: ${otelSplunk:=true}
-                # VictoriaMetrics and Loki are on this cluster, so otel-cluster scrapes their metrics for Grafana's
-                # VictoriaMetrics and Loki dashboards
+                # Mimir and Loki are on this cluster, so otel-cluster scrapes their metrics, backends below, for
+                # Grafana's Mimir and Loki dashboards. targets.victoriametrics sends the Prometheus format metrics to the
+                # gateway, which writes them to Mimir
                 victoriametrics:
                   enabled: ${otelVictoriaMetrics:=false}
                   inCluster: true
                 loki:
                   enabled: ${otelLoki:=false}
                   inCluster: true
+              # The monolithic Mimir's pod, labelled app.kubernetes.io/component=monolithic, not the VMSingle and the
+              # VictoriaMetrics operator, which this cluster doesn't have, see the observability repository's
+              # mimir/README.md, "Monolithic mode"
+              backends:
+                victoria-metrics:
+                  enabled: false
+                victoria-metrics-operator:
+                  enabled: false
+                mimir:
+                  enabled: true
+                  target: victoriametrics
+                  namespace: mimir
+                  podLabel: app.kubernetes.io/component
+                  podLabelValue: monolithic
+                  port: 8080
               platforms:
                 kubernetes:
                   controlPlaneComponents: ${otelControlPlaneComponents:=false}
-              # The voters app's pods annotated prometheus.io/scrape, through the gateway to VictoriaMetrics, see the
+              # The voters app's pods annotated prometheus.io/scrape, through the gateway to Mimir, see the
               # observability repository's otel README, "Apps' metrics". Needs targets.victoriametrics, otelVictoriaMetrics
               # above
               podAnnotationScrape:
@@ -174,55 +195,66 @@ spec:
                   enabled: ${otelNewRelic:=true}
                 splunk:
                   enabled: ${otelSplunk:=true}
-                # The victoria-metrics app's VMSingle, Prometheus remote write
+                # No VictoriaMetrics on this cluster, the gateway sends the metrics to Mimir only
                 victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
-                  endpoint: http://vmsingle-vm.victoria-metrics.svc:8428/api/v1/write
-                # No mimir app on this cluster
-                mimir:
                   enabled: false
+                # The mimir app's monolithic Mimir, OTLP, the chart's default endpoint,
+                # http://mimir-gateway.mimir.svc/otlp
+                mimir:
+                  enabled: ${otelMimir:=false}
                 # The loki app's monolithic Loki, OTLP, the exporter adds /v1/logs
                 loki:
                   enabled: ${otelLoki:=false}
                   endpoint: http://loki.loki.svc:3100/otlp
 
-      - name: victoria-metrics
-        namespace: victoria-metrics
+      - name: mimir
+        namespace: mimir
         source:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
           sourceBranch: main
         releases:
-          - name: victoria-metrics
-            chart: ./victoria-metrics/victoria-metrics
+          - name: mimir
+            chart: ./mimir/mimir
             timeout: 10m
             values:
-              # A single node VMSingle, vmsingle-vm.victoria-metrics.svc:8428, 14 days' retention on a 10Gi volume
-              mode: single
-              # The chart's are 1Gi and 2Gi. The kind cluster's VMSingle uses about 750Mi after a few days of its 14
-              # days' retention, and up to 950Mi after the Mac wakes, while it ingests the metrics the collectors
-              # queued, which fired KubeContainerMemoryHigh, above 70% of a 1Gi limit, see #176 and the Memory section
-              # of README.md
-              resources:
-                requests:
-                  cpu: 50m
-                  memory: 768Mi
-                limits:
-                  memory: 1536Mi
-              victoria-metrics-k8s-stack:
-                vmsingle:
+              # One Mimir process, -target=all, the StatefulSet mimir, with its blocks on a 10Gi volume, 14 days'
+              # retention, and no MinIO, Kafka or rollout-operator. It serves the distributed mode's URLs on the
+              # mimir-gateway Service, port 80, so the otel gateway's and Grafana's defaults work. Needs the
+              # observability chart 0.2.0 or later, an older one ignores mode and renders the distributed Mimir,
+              # bin/ci-apps.sh checks it renders monolithic
+              mode: monolithic
+              monolithic:
+                # The chart's are 512Mi and 2Gi. The VMSingle this replaced was 768Mi and 1536Mi, see the Memory
+                # section of README.md
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 512Mi
+                  limits:
+                    memory: 1536Mi
+                storage:
+                  size: 10Gi
+              retention:
+                period: 14d
+              mimir-distributed:
+                gateway:
+                  # Monolithic mode renders its own Ingress from these values, to the mimir-gateway Service
                   ingress:
                     enabled: true
                     ingressClassName: ${ingressClassName}
                     annotations:
                       cert-manager.io/cluster-issuer: local-ca-issuer
                     hosts:
-                      - victoria-metrics.${dnsSuffix}
+                      - host: mimir.${dnsSuffix}
+                        paths:
+                          - path: /
+                            pathType: Prefix
                     tls:
-                      - secretName: victoria-metrics-tls
+                      - secretName: mimir-tls
                         hosts:
-                          - victoria-metrics.${dnsSuffix}
+                          - mimir.${dnsSuffix}
 
       - name: loki
         namespace: loki
@@ -319,7 +351,7 @@ spec:
                 # Grafana-managed alert rules: the Kubernetes rules, crash loops, unready pods and nodes, failed Jobs,
                 # full volumes and missing metrics, and the Flux rules, FluxReconciliationFailure and
                 # FluxReconciliationStuck, on kube-state-metrics' gotk_resource_info, see the observability repository's
-                # grafana/README.md's Alert rules. They query VictoriaMetrics, datasources.default, and Loki, and keep
+                # grafana/README.md's Alert rules. They query Mimir, datasources.default, and Loki, and keep
                 # the cluster label, so the policy above sends them here. The logs rules' thresholds and the other
                 # resource rules' are the chart's defaults, set alerting.rules.logs and alerting.rules.resources to tune
                 # them
@@ -331,13 +363,14 @@ spec:
                     nodeMemory:
                       percent: 90
                       for: 1m
-              # The victoria-metrics app's VMSingle and the loki app's monolithic Loki
+              # The mimir app's monolithic Mimir, the default, and the loki app's monolithic Loki. No VictoriaMetrics,
+              # so the New Relic Comparison dashboards, which use MetricsQL, have no data
               datasources:
-                default: victoriametrics
+                default: mimir
                 victoriametrics:
-                  url: http://vmsingle-vm.victoria-metrics.svc:8428
-                mimir:
                   enabled: false
+                mimir:
+                  enabled: true  # http://mimir-gateway.mimir.svc/prometheus, the chart's default
                 loki:
                   url: http://loki.loki.svc:3100
               grafana:
