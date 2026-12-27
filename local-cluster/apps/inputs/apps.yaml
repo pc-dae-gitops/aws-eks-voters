@@ -169,23 +169,31 @@ spec:
             chart: ./otel/gateway/collector
             values:
               # One gateway, the chart's default is 2, and the chart computes a 1Gi limit for each, see otel-node.
-              # The limit is 1536Mi: after a restart, or the Mac waking, it replays its persistent queues, and was OOM
-              # killed in a loop at 768Mi
+              # The limit is 2Gi. It was OOM killed in a loop at 768Mi, replaying its persistent queues after a restart
+              # or the Mac waking. At 1536Mi its live heap was about 1.1Gi within two minutes of starting, with empty
+              # sending queues, above the soft limit, about 1075Mi, so it refused about a quarter of its metrics,
+              # aws-eks-voters#235. 2Gi puts the soft limit at about 1434Mi
               replicas: 1
               # The memory_limiter refuses data above its soft limit, limitPercentage - spikeLimitPercentage. With the
               # chart's 75 and 15, about 922Mi, the gateway's heap stayed just above it and it refused most or all of
-              # its data, with or without a backlog, aws-eks-voters#158. 75 and 5 put the soft limit at about 1075Mi,
-              # and GOMEMLIMIT at 70%, the soft limit, makes the Go GC work before data is refused, not after, the
-              # chart's 80% was above the hard limit. bin/ci-apps.sh checks GOMEMLIMIT is at or below the soft limit
+              # its data, with or without a backlog, aws-eks-voters#158. 75 and 5 put the soft limit at 70%, about
+              # 1434Mi, and GOMEMLIMIT at 70%, the soft limit, makes the Go GC work before data is refused, not after,
+              # the chart's 80% was above the hard limit. bin/ci-apps.sh checks GOMEMLIMIT is at or below the soft limit
               memoryLimiter:
                 spikeLimitPercentage: 5
               goMemLimitPercentage: 70
+              # The pprof extension, to find what holds the gateway's heap, aws-eks-voters#235, see "Profiling the
+              # gateway" in the observability repository's otel/README.md. On the chart's default endpoint, port 1777 on
+              # the loopback interface only, its profiles aren't authenticated, bin/ci-apps.sh checks it stays there.
+              # Turn it off again once a heap profile has been taken
+              pprof:
+                enabled: true
               resources:
                 requests:
                   cpu: 25m
                   memory: 200Mi
                 limits:
-                  memory: 1536Mi
+                  memory: 2Gi
               otelNamespace: ${nameSpace}
               clusterType: ${clusterType}
               clusterName: ${clusterName}${suffix:=}

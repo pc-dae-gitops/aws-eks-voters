@@ -100,6 +100,10 @@
 #    cluster's gateway refused most of its data for days, aws-eks-voters#158. When rendered, the gateway StatefulSet's
 #    GOMEMLIMIT is goMemLimitPercentage of its memory limit, and the gateway-collector ConfigMap's memory_limiter has
 #    the release's percentages.
+#  - Every otel gateway chart release that turns on the pprof extension, pprof.enabled, keeps its endpoint on the
+#    loopback interface, localhost or 127.0.0.1 with a port, the chart's default localhost:1777: its profiles aren't
+#    authenticated, aws-eks-voters#235. When rendered, the gateway-collector ConfigMap's pprof extension has that
+#    endpoint.
 #  - Every arc-runners chart release, chart ./local-cluster/apps/arc-runners/chart: its values, with the ${...}
 #    variables substituted as Flux does, from <cluster>/flux/cluster-config.yaml, the app's config and nameSpace, are
 #    rendered with helm template against pc-dae-gitops/mac-k8s's chart, then the values the chart passes the upstream
@@ -121,7 +125,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.18
+# Version: 1.19
 
 set -euo pipefail
 
@@ -145,6 +149,8 @@ VICTORIA_METRICS_CHART="./victoria-metrics/victoria-metrics"
 OTEL_GATEWAY_CHART="./otel/gateway/collector"
 # The otel gateway chart's defaults, goMemLimitPercentage, memoryLimiter.limitPercentage and spikeLimitPercentage
 OTEL_GATEWAY_DEFAULTS=(80 75 15)
+# The otel gateway chart's default pprof.endpoint
+OTEL_GATEWAY_PPROF_ENDPOINT="localhost:1777"
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
     gateway)
 # Minimum requests, <component>:<millicores>:<Mi>, for a distributed Loki's components on a cluster that isn't kind
@@ -821,6 +827,34 @@ function otel_gateway_memory() {
             (.values.memoryLimiter.spikeLimitPercentage // strenv(SPIKE) | tostring)] | @tsv' "${apps}")
 }
 
+# otel_gateway_pprof <apps.yaml>: the otel gateway chart releases that turn on the pprof extension with an endpoint
+# that isn't on the loopback interface
+function otel_gateway_pprof() {
+    local apps="$1" release endpoint
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release endpoint; do
+        [[ -n "${release}" ]] || continue
+        [[ "${endpoint}" =~ ^(localhost|127\.0\.0\.1):[0-9]+$ ]] ||
+            fail "${apps}: ${release}'s pprof.endpoint ${endpoint:-empty} isn't on the loopback interface," \
+                "localhost:<port> or 127.0.0.1:<port>, the profiles aren't authenticated"
+    done < <(CHART="${OTEL_GATEWAY_CHART}" PPROF="${OTEL_GATEWAY_PPROF_ENDPOINT}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select((.chart // "") | sub("/$"; "") == strenv(CHART)) | select(.values.pprof.enabled == true) |
+        [$app.name + ", release " + .name, (.values.pprof.endpoint // strenv(PPROF) | tostring)] | @tsv' "${apps}")
+}
+
+# otel_gateway_rendered_pprof <values.yaml> <rendered gateway chart> <description>: when the values turn on pprof, the
+# gateway-collector ConfigMap's pprof extension listens on the values' endpoint, the chart's default if none
+function otel_gateway_rendered_pprof() {
+    local want got
+    [[ "$(yq '.pprof.enabled == true' "$1")" == "true" ]] || return 0
+    want="$(PPROF="${OTEL_GATEWAY_PPROF_ENDPOINT}" yq -r '.pprof.endpoint // strenv(PPROF)' "$1")"
+    got="$(yq ea -r 'select(.kind == "ConfigMap" and .metadata.name == "gateway-collector") | .data | to_entries |
+        .[0].value // ""' "$2" | yq -r '.extensions.pprof.endpoint // ""')"
+    [[ "${got}" == "${want}" ]] ||
+        fail "$3: the gateway config's pprof extension endpoint ${got:-none} isn't pprof.endpoint ${want}"
+}
+
 # otel_gateway_rendered_memory <values.yaml> <rendered gateway chart> <description>: when the values set
 # goMemLimitPercentage or memoryLimiter, the gateway StatefulSet's GOMEMLIMIT is goMemLimitPercentage of its memory
 # limit, none for 0, and the gateway-collector ConfigMap's memory_limiter has the values' percentages
@@ -1152,6 +1186,7 @@ function source_release() {
     kubeconform_check "${dir}/chart.yaml" || fail "${apps}: ${app}, release ${name}: ${chart}'s resources"
     if [[ "${chart%/}" == "${OTEL_GATEWAY_CHART}" ]]; then
         otel_gateway_rendered_memory "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
+        otel_gateway_rendered_pprof "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
     fi
     if [[ "${chart%/}" == "${MIMIR_CHART}" ]]; then
         mimir_rendered_monolithic "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
@@ -1266,6 +1301,7 @@ for apps in "${apps_files[@]}"; do
     fi
     policy "${apps}"
     otel_gateway_memory "${apps}"
+    otel_gateway_pprof "${apps}"
     cluster_config="$(dirname "$(dirname "$(dirname "${apps}")")")/flux/cluster-config.yaml"
     if [[ -f "${cluster_config}" ]]; then
         registry "${cluster_config}"

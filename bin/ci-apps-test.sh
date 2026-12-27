@@ -22,17 +22,17 @@
 # CPU or 2Gi, or, unless it disables the pattern ingester, without pattern ingester timeouts above Loki's defaults, a
 # Loki on any cluster, kind or not, monolithic or distributed, without ingestion limits above Loki's defaults, an otel
 # gateway release that tunes its memory with GOMEMLIMIT above the memory_limiter's soft limit, a spike limit not below
-# its limit or a percentage that isn't a number, a kind cluster's mimir release that isn't monolithic, a victoria-metrics
-# app or chart release on a kind cluster, a monolithic mimir release whose chart renders the distributed Mimir, a
-# HelmRelease of mimir-distributed, and no StatefulSet mimir, as an observability main older than its mimir chart 0.2.0
-# does, a cluster-config
+# its limit or a percentage that isn't a number, or that turns on pprof on an endpoint off the loopback interface, a
+# kind cluster's mimir release that isn't monolithic, a victoria-metrics app or chart release on a kind cluster, a
+# monolithic mimir release whose chart renders the distributed Mimir, a HelmRelease of mimir-distributed, and no
+# StatefulSet mimir, as an observability main older than its mimir chart 0.2.0 does, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.17
+# Version: 1.18
 
 set -euo pipefail
 
@@ -776,6 +776,34 @@ expect fail "an otel gateway with a spike limit not below its limit" "${ROOT_DIR
               goMemLimitPercentage: 0' | cluster gateway-spike)"
 expect fail "an otel gateway with a percentage that isn't a number" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(gateway_app '              goMemLimitPercentage: "70%"' | cluster gateway-not-number)"
+
+# An otel gateway release that turns on pprof must keep its unauthenticated endpoint on the loopback interface,
+# aws-eks-voters#235. An explicit localhost:<port> is left out, the local registry check above takes it for a registry
+expect pass "an otel gateway with pprof on the chart's default endpoint" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              pprof:
+                enabled: true' | cluster gateway-pprof-default)"
+expect pass "an otel gateway with pprof on 127.0.0.1" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              pprof:
+                enabled: true
+                endpoint: 127.0.0.1:6060' | cluster gateway-pprof-loopback)"
+expect pass "an otel gateway with pprof off on any endpoint" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              pprof:
+                enabled: false
+                endpoint: 0.0.0.0:1777' | cluster gateway-pprof-off)"
+expect fail "an otel gateway with pprof on every interface" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              pprof:
+                enabled: true
+                endpoint: 0.0.0.0:1777' | cluster gateway-pprof-open)"
+if ! grep -q "otel, release otel-gateway's pprof.endpoint 0.0.0.0:1777 isn't on the loopback interface" \
+    "${work}/output"; then
+    echo "FAIL: an otel gateway with pprof on every interface: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "an otel gateway with pprof on a port only" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(gateway_app '              pprof:
+                enabled: true
+                endpoint: :1777' | cluster gateway-pprof-port)"
 
 # bin/ci-apps-restored.sh: the commented out apps, restored, with the policy checks only, which need no network
 # commented <app line>...: an apps.yaml with "apps: []" and a commented out list
