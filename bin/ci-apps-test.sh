@@ -20,7 +20,8 @@
 # Loki on a
 # cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
 # CPU or 2Gi, or, unless it disables the pattern ingester, without pattern ingester timeouts above Loki's defaults, a
-# kind cluster's monolithic Loki that, unless it disables the pattern ingester, keeps its patterns for longer than 1h, a
+# kind cluster's monolithic Loki that, unless it disables the pattern ingester, keeps its patterns for longer than 1h or
+# in chunks longer than 15m or than its retention, a
 # Loki on any cluster, kind or not, monolithic or distributed, without ingestion limits above Loki's defaults, an otel
 # gateway release that tunes its memory with GOMEMLIMIT above the memory_limiter's soft limit, a spike limit not below
 # its limit or a percentage that isn't a number, or that turns on pprof on an endpoint off the loopback interface, a
@@ -34,7 +35,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.19
+# Version: 1.20
 
 set -euo pipefail
 
@@ -468,11 +469,13 @@ expect pass "a kind cluster's distributed Loki without requests" "${ROOT_DIR}/bi
     "$(loki_app distributed "${LOKI_LIMITS_YAML}" | cluster kind-loki)"
 expect pass "a monolithic Loki without component requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(loki_app monolithic "${LOKI_LIMITS_YAML}" | cluster eks-loki-monolithic "" false)"
-LOKI_RETAIN_YAML='                  pattern_ingester:
-                    retain_for: 1h'
+LOKI_CHUNK_AGE_LINE='
+                    max_chunk_age: 15m'
+LOKI_RETAIN_YAML="                  pattern_ingester:
+                    retain_for: 1h${LOKI_CHUNK_AGE_LINE}"
 LOKI_KIND_YAML="${LOKI_LIMITS_YAML}
 ${LOKI_RETAIN_YAML}"
-expect pass "a kind cluster's monolithic Loki with ingestion limits and 1h pattern retention" \
+expect pass "a kind cluster's monolithic Loki with ingestion limits, 1h pattern retention and 15m chunks" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app monolithic "${LOKI_KIND_YAML}" | cluster kind-loki-monolithic)"
 expect fail "a kind cluster's monolithic Loki without ingestion limits" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app monolithic "              loki:
@@ -495,6 +498,24 @@ expect fail "a kind cluster's monolithic Loki with a pattern ingester retention 
 expect pass "a kind cluster's monolithic Loki with a pattern ingester retention of 30m" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(loki_app monolithic "${LOKI_KIND_YAML/retain_for: 1h/retain_for: 30m}" |
         cluster kind-loki-monolithic-retain-30m)"
+expect fail "a kind cluster's monolithic Loki without a pattern ingester max_chunk_age" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app monolithic "${LOKI_KIND_YAML%"${LOKI_CHUNK_AGE_LINE}"}" |
+        cluster kind-loki-monolithic-no-chunk-age)"
+expect fail "a kind cluster's monolithic Loki with Loki's default pattern ingester max_chunk_age, 1h" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app monolithic \
+        "${LOKI_KIND_YAML/max_chunk_age: 15m/max_chunk_age: 1h}" | cluster kind-loki-monolithic-chunk-age-1h)"
+expect fail "a kind cluster's monolithic Loki with a pattern ingester max_chunk_age of 15m1s" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app monolithic \
+        "${LOKI_KIND_YAML/max_chunk_age: 15m/max_chunk_age: 15m1s}" | cluster kind-loki-monolithic-chunk-age-over)"
+expect fail "a kind cluster's monolithic Loki with a pattern ingester max_chunk_age that isn't a duration" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app monolithic \
+        "${LOKI_KIND_YAML/max_chunk_age: 15m/max_chunk_age: 900}" | cluster kind-loki-monolithic-chunk-age-bad)"
+expect fail "a kind cluster's monolithic Loki with a pattern ingester max_chunk_age longer than its retain_for" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app monolithic \
+        "${LOKI_KIND_YAML/retain_for: 1h/retain_for: 10m}" | cluster kind-loki-monolithic-chunk-age-over-retain)"
+expect pass "a kind cluster's monolithic Loki with a pattern ingester max_chunk_age of 5m" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app monolithic "${LOKI_KIND_YAML/max_chunk_age: 15m/max_chunk_age: 5m}" |
+        cluster kind-loki-monolithic-chunk-age-5m)"
 expect pass "a kind cluster's monolithic Loki that disables the pattern ingester, without its retention" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app monolithic "${LOKI_KIND_YAML/retain_for: 1h/enabled: false}" | cluster kind-loki-monolithic-no-pattern)"
