@@ -172,6 +172,8 @@ The kind cluster now has:
 
 VictoriaMetrics' VMSingle requests 768Mi and is limited to 1.5Gi, not 1Gi. It uses about 750Mi after a few days of its 14 days' retention, and up to 950Mi after the Mac wakes from sleep, while it ingests the metrics the collectors queued, which fired the KubeContainerMemoryHigh alert, above 70% of the limit, [#176](https://github.com/pc-dae-gitops/aws-eks-voters/issues/176).
 
+Grafana requests 256Mi and is limited to 1280Mi, not 1Gi. It uses about 450Mi to 520Mi, and peaks above 700Mi, most likely while it evaluates the alert rules and loads dashboards, which fired the KubeContainerMemoryHigh alert, above 70% of the limit, [#186](https://github.com/pc-dae-gitops/aws-eks-voters/issues/186) and [#234](https://github.com/pc-dae-gitops/aws-eks-voters/issues/234). Raising the limit doesn't change its request, so the pods still fit as before.
+
 Set Docker Desktop's resources, in Settings > Resources > Advanced, before you create the cluster:
 
 - **Memory limit: 16GB.** This leaves 8GB for macOS and its apps.

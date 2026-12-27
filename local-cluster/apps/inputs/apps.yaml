@@ -343,13 +343,13 @@ spec:
               grafana:
                 admin:
                   existingSecret: grafana-admin
-                # The chart's are 512Mi and 2Gi, see the Memory section of README.md
+                # The chart's are 512Mi and 2Gi, see the Memory section of README.md. 1280Mi, not 1Gi, see #234
                 resources:
                   requests:
                     cpu: 50m
                     memory: 256Mi
                   limits:
-                    memory: 1Gi
+                    memory: 1280Mi
                 ingress:
                   enabled: true
                   ingressClassName: ${ingressClassName}
