@@ -252,8 +252,14 @@ spec:
                   limits:
                     memory: 2Gi
                 goMemLimitPercentage: 60
+                # local-node, mac-k8s's kind storage class on the node's own disk in the Docker VM, not standard on the
+                # Mac's $KIND_DATA_DIR/storage: Mimir's filesystem bucket stores a checksum in each file's
+                # user.thanos.objstore.sha256sum extended attribute, which Docker Desktop's file sharing doesn't
+                # support, so on standard no block was ever shipped, compacted or deleted for retention, issue #290.
+                # bin/ci-apps.sh checks it. Its volume is lost when the kind cluster is recreated, as standard's are
                 storage:
                   size: 10Gi
+                  storageClass: local-node
               retention:
                 period: 14d
               mimir-distributed:

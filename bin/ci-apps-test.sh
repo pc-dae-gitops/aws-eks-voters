@@ -30,7 +30,8 @@
 # monolithic mimir release whose chart renders the distributed Mimir, a HelmRelease of mimir-distributed, and no
 # StatefulSet mimir, as an observability main older than its mimir chart 0.2.0 does, a monolithic mimir release with
 # GOMEMLIMIT, monolithic.goMemLimitPercentage, the chart's 85% by default, less than 5 points below
-# KubeContainerMemoryHigh's 70% or not a number, or whose chart renders another GOMEMLIMIT, a kind cluster's grafana release
+# KubeContainerMemoryHigh's 70% or not a number, or whose chart renders another GOMEMLIMIT, a kind cluster's monolithic
+# mimir release without monolithic.storage.storageClass local-node, or whose chart renders another storage class, a kind cluster's grafana release
 # without grafana.persistence.enabled true, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
@@ -609,7 +610,9 @@ MIMIR_MONOLITHIC='              mode: monolithic
                 resources:
                   limits:
                     memory: 2Gi
-                goMemLimitPercentage: 60'
+                goMemLimitPercentage: 60
+                storage:
+                  storageClass: local-node'
 expect pass "a kind cluster's monolithic mimir release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(obs_app mimir ./mimir/mimir "${MIMIR_MONOLITHIC}" | cluster kind-mimir-monolithic)"
 # The Go GC lets the heap grow to GOMEMLIMIT, with the chart's 85% Mimir sat above KubeContainerMemoryHigh's 70%,
@@ -628,15 +631,40 @@ expect fail "a monolithic mimir release with GOMEMLIMIT at the alert's threshold
 expect pass "a monolithic mimir release with GOMEMLIMIT 5 below the alert's threshold" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
-                goMemLimitPercentage: 65' | cluster kind-mimir-gomem-65)"
+                goMemLimitPercentage: 65
+                storage:
+                  storageClass: local-node' | cluster kind-mimir-gomem-65)"
 expect pass "a monolithic mimir release without GOMEMLIMIT" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
-                goMemLimitPercentage: 0' | cluster kind-mimir-no-gomem)"
+                goMemLimitPercentage: 0
+                storage:
+                  storageClass: local-node' | cluster kind-mimir-no-gomem)"
 expect fail "a monolithic mimir release with a GOMEMLIMIT percentage that isn't a number" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
                 goMemLimitPercentage: "60%"' | cluster kind-mimir-gomem-string)"
+# On standard, the Mac's file sharing, Mimir's filesystem bucket can't set its checksum xattr, so no block is shipped,
+# aws-eks-voters#290
+expect fail "a kind cluster's monolithic mimir release on the default storage class" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 60' | cluster kind-mimir-default-storage)"
+if ! grep -q "mimir, release mimir doesn't set monolithic.storage.storageClass: local-node" "${work}/output"; then
+    echo "FAIL: a kind cluster's monolithic mimir release on the default storage class: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a kind cluster's monolithic mimir release on standard" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 60
+                storage:
+                  storageClass: standard' | cluster kind-mimir-standard)"
+expect pass "a monolithic mimir release on the default storage class on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 60' | cluster eks-mimir-monolithic "" false)"
 expect fail "a kind cluster's distributed mimir release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(obs_app mimir ./mimir/mimir '              mode: distributed' | cluster kind-mimir-distributed)"
 expect fail "a kind cluster's mimir release without mode, the chart's default is distributed" \
@@ -697,6 +725,15 @@ spec:
           resources:
             limits:
               memory: {{ .Values.monolithic.resources.limits.memory }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ .Values.storageclass | default .Values.monolithic.storage.storageClass }}
+        resources:
+          requests:
+            storage: 10Gi
 CHART
 mimir_chart mimir-old <<'CHART'
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -720,6 +757,18 @@ expect fail "a monolithic mimir release whose chart renders a HelmRelease of mim
     env SOURCE_REPOS_DIR="${work}/mimir-old" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/mimir-render/apps/inputs/apps.yaml"
 if ! grep -q "renders a HelmRelease of mimir-distributed" "${work}/output"; then
     echo "FAIL: a monolithic mimir release whose chart renders mimir-distributed: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# A chart that renders a storage class other than monolithic.storage.storageClass, local-node, aws-eks-voters#290
+obs_app mimir ./mimir/mimir "${MIMIR_MONOLITHIC}
+              storageclass: standard" | cluster mimir-render-storage > /dev/null
+expect fail "a monolithic mimir release whose chart renders another storage class" \
+    env SOURCE_REPOS_DIR="${work}/mimir-new" "${ROOT_DIR}/bin/ci-apps.sh" \
+    "${work}/mimir-render-storage/apps/inputs/apps.yaml"
+if ! grep -q "Mimir's data volume claim's storage class is standard, not monolithic.storage.storageClass local-node" \
+    "${work}/output"; then
+    echo "FAIL: a monolithic mimir release whose chart renders another storage class: not reported" >&2
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi

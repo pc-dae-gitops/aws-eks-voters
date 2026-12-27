@@ -102,7 +102,11 @@
 #    victoria-metrics chart, ./victoria-metrics/victoria-metrics, or is called victoria-metrics: the kind cluster's
 #    metrics store is Mimir, issue #251. When rendered, a monolithic mimir release has the StatefulSet mimir and the
 #    Service mimir-gateway, and no HelmRelease of the upstream mimir-distributed chart, which is what an observability
-#    main older than the mimir chart's 0.2.0 renders, as it ignores mode.
+#    main older than the mimir chart's 0.2.0 renders, as it ignores mode. Every monolithic one also sets
+#    monolithic.storage.storageClass to MIMIR_KIND_STORAGE_CLASS, local-node, mac-k8s's kind storage class on the
+#    node's own disk: Mimir's filesystem bucket stores a checksum in each file's user.* extended attribute, which the
+#    Mac's file sharing under standard and hostpath doesn't support, so no block was ever shipped, issue #290. When
+#    rendered, the mimir StatefulSet's data volume claim has the release's storageClass.
 #  - On a kind cluster, every pc-dae/observability grafana chart release, chart ./grafana/grafana, sets
 #    grafana.persistence.enabled true: without it Grafana's database, which holds its alert state, is on an emptyDir,
 #    so each restart of the Grafana pod forgets the alerts that were firing, never sends their resolved notifications,
@@ -178,6 +182,9 @@ OTEL_GATEWAY_PPROF_ENDPOINT="localhost:1777"
 # how far below it a tuned gateway's GOMEMLIMIT must be, for what the working set holds besides the Go heap
 OTEL_GATEWAY_ALERT_PERCENT=70
 OTEL_GATEWAY_ALERT_HEADROOM=5
+# The storage class a kind cluster's monolithic Mimir's volume must use, mac-k8s's, on the node's own disk, whose files
+# support extended attributes, issue #290
+MIMIR_KIND_STORAGE_CLASS="local-node"
 # The observability mimir chart's default monolithic.goMemLimitPercentage
 MIMIR_GOMEMLIMIT_DEFAULT=85
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
@@ -816,6 +823,16 @@ function mimir_kind() {
     # shellcheck disable=SC2016 # $app is a yq variable
     while read -r release; do
         [[ -n "${release}" ]] || continue
+        fail "${apps}: ${release} doesn't set monolithic.storage.storageClass: ${MIMIR_KIND_STORAGE_CLASS}, the kind" \
+            "storage class whose files support the extended attributes Mimir's filesystem bucket writes, issue #290"
+    done < <(CHART="${MIMIR_CHART}" CLASS="${MIMIR_KIND_STORAGE_CLASS}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and (.values.mode // "") == "monolithic" and
+            (.values.monolithic.storage.storageClass // "") != strenv(CLASS)) | $app.name + ", release " + .name' \
+        "${apps}")
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while read -r release; do
+        [[ -n "${release}" ]] || continue
         fail "${apps}: ${release} is VictoriaMetrics, a kind cluster's metrics store is the mimir app's monolithic Mimir"
     done < <(yq -r '.spec.defaultValues.apps // [] | .[] | select(.name == "victoria-metrics") | .name' "${apps}"
         CHART="${VICTORIA_METRICS_CHART}" yq -r '.spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] |
@@ -982,6 +999,20 @@ function mimir_memory() {
         select((.chart // "") | sub("/$"; "") == strenv(CHART)) | select((.values.mode // "") == "monolithic") |
         [$app.name + ", release " + .name, (.values.monolithic.goMemLimitPercentage // strenv(GOMEM) | tostring)] |
         @tsv' "${apps}")
+}
+
+# mimir_rendered_storage <values.yaml> <rendered mimir chart> <description>: in monolithic mode, with
+# monolithic.storage.storageClass set, the mimir StatefulSet's data volume claim has that storage class
+function mimir_rendered_storage() {
+    local want got
+    [[ "$(yq -r '.mode // ""' "$1")" == "monolithic" ]] || return 0
+    want="$(yq -r '.monolithic.storage.storageClass // ""' "$1")"
+    [[ -n "${want}" ]] || return 0
+    got="$(yq ea -r 'select(.kind == "StatefulSet" and .metadata.name == "mimir") |
+        .spec.volumeClaimTemplates[] | select(.metadata.name == "data") | .spec.storageClassName // ""' "$2")"
+    [[ "${got}" == "${want}" ]] ||
+        fail "$3: Mimir's data volume claim's storage class is ${got:-the default}, not monolithic.storage.storageClass" \
+            "${want}"
 }
 
 # mimir_rendered_memory <values.yaml> <rendered mimir chart> <description>: in monolithic mode, the mimir
@@ -1386,6 +1417,7 @@ function source_release() {
     if [[ "${chart%/}" == "${MIMIR_CHART}" ]]; then
         mimir_rendered_monolithic "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
         mimir_rendered_memory "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
+        mimir_rendered_storage "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
     fi
 
     # The upstream charts the release's HelmReleases install, rendered with their values as Flux would. The resources
