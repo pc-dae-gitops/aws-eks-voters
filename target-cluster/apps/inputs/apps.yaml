@@ -1010,12 +1010,13 @@ spec:
                 # bin/ci-orchestrator-merge.sh checks it
                 # The recovery actions API, issue #230 and pc-dae-gitops/mac-k8s#136: the agent's cluster-action asks the
                 # server to restart, delete so Flux or a controller recreates, reconcile, or suspend and resume a Flux
-                # object, never to change its settings, which change by pull request. dryRun first: it posts "Dry run:
-                # would have ..." notices and logs, without acting. Set it false once those look right. bin/ci-apps.sh
-                # checks these are booleans, and that the chart's admissionPolicy stays on with them
+                # object, never to change its settings, which change by pull request. It ran in dry run first, posting
+                # "Dry run: would have ..." notices, e.g. on issue #265, so dryRun is false and it acts, issue #266. Set
+                # dryRun: true to make it only post and log what it would do again. bin/ci-apps.sh checks these are
+                # booleans, and that the chart's admissionPolicy stays on with them
                 actions:
                   enabled: true
-                  dryRun: true
+                  dryRun: false
                 repositories:
                   - repo: pc-dae/observability
                     namespace: claude-pc-dae-observability
