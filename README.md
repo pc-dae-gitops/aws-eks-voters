@@ -1,5 +1,5 @@
 > **Classification:** Internal
-> **Document Status:** Draft v0.4
+> **Document Status:** Draft v0.5
 > **Review Status:** Unreviewed AI output
 
 # Template for deploying K8s Cluster
@@ -252,7 +252,7 @@ Both clusters run the Claude orchestration server and session store, the `claude
 - Create a GitHub App, e.g. `pc-dae-claude-orchestrator`, with no webhook, and the Repository permissions Actions, Contents, Issues and Pull requests read and write, and Checks, Metadata and Variables read, Variables to read `RUNNER_PREFIX`. Both clusters' servers use the same App. Install it on the repositories in `config.repositories`. No installation IDs are needed, the server looks each repository's installation up with the App's JWT.
 - Set `GITHUB_CLAUDE_ORCHESTRATOR_APP_ID` and `GITHUB_CLAUDE_ORCHESTRATOR_APP_PRIVATE_KEY` in your bash profile, see [Secrets](#secrets), and run `deploy-apps.sh`, which writes them to each cluster's Vault, as the app's `claude-orchestrator-github-app` secret, and fails while they aren't set.
 - It started with `dryRun: true`, logging what it would do, and now runs with `dryRun: false`, the kind cluster's from issue #159 and the EKS cluster's from issue #167. Read its log with `kubectl logs -n claude-orchestrator claude-orchestrator-0`. Set a repository's `merge: true` only once its `claude.yaml` passes `merge-on-approval: false`, so the server and the agent's merge job never both merge, and set it the same in both clusters' apps, `bin/ci-orchestrator-merge.sh` checks both. This repository has switched: its `claude.yaml` passes `merge-on-approval: false` and both servers have `merge: true` for it. To roll a repository back, set `merge: false` first, then remove `merge-on-approval: false`.
-- Both servers have the recovery actions API turned on, issue #230 and pc-dae-gitops/mac-k8s#136, with `config.actions.enabled: true` and `config.actions.dryRun: true`. The agent's `cluster-action` asks its own cluster's server to restart a Deployment, StatefulSet or DaemonSet, delete an object that Flux or a controller recreates, reconcile a Flux object, force a HelmRelease, or suspend and resume a Kustomization or HelmRelease. It never asks to change an object's settings; those still change by pull request. The server refuses Secrets, PVCs and the system's, Flux's and the agents' namespaces, limits how often it acts, and posts a notice on the issue or pull request. While `actions.dryRun` is `true`, it only posts "Dry run: would have ..." notices and logs. Once those look right, set it to `false` in both apps. With the actions on, keep the chart's `admissionPolicy.enabled`, which holds the server's patches and deletes to those actions in the API server and needs Kubernetes 1.30 or later. An app's own `config.actions.deniedNamespaces` replaces the chart's list, so it must still name `kube-system`, `flux-system`, `vault`, `external-secrets` and `kyverno`. `bin/ci-apps.sh` checks all of this.
+- Both servers have the recovery actions API turned on, issue #230 and pc-dae-gitops/mac-k8s#136, with `config.actions.enabled: true`, and `config.actions.dryRun: false` since issue #266. The agent's `cluster-action` asks its own cluster's server to restart a Deployment, StatefulSet or DaemonSet, delete an object that Flux or a controller recreates, reconcile a Flux object, force a HelmRelease, or suspend and resume a Kustomization or HelmRelease. It never asks to change an object's settings; those still change by pull request. The server refuses Secrets, PVCs and the system's, Flux's and the agents' namespaces, limits how often it acts, and posts a notice on the issue or pull request. It ran with `actions.dryRun: true` first, when it only posts "Dry run: would have ..." notices and logs, e.g. on issue #265, and now acts. Set it back to `true` in both apps to make it only post and log what it would do again. With the actions on, keep the chart's `admissionPolicy.enabled`, which holds the server's patches and deletes to those actions in the API server and needs Kubernetes 1.30 or later. An app's own `config.actions.deniedNamespaces` replaces the chart's list, so it must still name `kube-system`, `flux-system`, `vault`, `external-secrets` and `kyverno`. `bin/ci-apps.sh` checks all of this.
 
 ### Voters application
 
@@ -334,17 +334,17 @@ Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`,
 
 | Field | Value |
 | --- | --- |
-| AI Involvement | Edited: the Claude agent edits this README in its pull requests, e.g. the Claude orchestration server's section for issues #153, #167 and #230, and the Secrets section's note on new apps' Vault roles for issue #253 |
+| AI Involvement | Edited: the Claude agent edits this README in its pull requests, e.g. the Claude orchestration server's section for issues #153, #167 and #230, and the Secrets section's note on new apps' Vault roles for issue #253, and turning off the recovery actions' dry run for issue #266 |
 | AI Model | Claude Opus 5.5 (`claude-opus-5-5`) |
 | AI Platform | Claude Code, through the Claude agent's GitHub Actions workflow |
 | Human Accountable | Paul Carlton |
 | Date of Generation | 23 December 2026, updated 27 December 2026 |
-| Document Status | Draft v0.4 |
+| Document Status | Draft v0.5 |
 | Review Status | Unreviewed AI output |
 | Classification | Internal |
 | Intended Audience and Distribution Scope | The maintainers of pc-dae-gitops/aws-eks-voters and its related repositories |
 | Personal Data | No |
-| Known Limitations | The kind cluster's Claude orchestration server ran only in dry run before issue #167, and logged no actions, so its nudges, reruns and merges are first exercised with `dryRun: false`. The EKS cluster's server is configured the same but wasn't reachable to check. The other three repositories still merge with the agent's merge job until they switch over. The recovery actions API is configured in dry run and checked by rendering mac-k8s's chart, not yet exercised in either cluster |
+| Known Limitations | The kind cluster's Claude orchestration server ran only in dry run before issue #167, and logged no actions, so its nudges, reruns and merges are first exercised with `dryRun: false`. The EKS cluster's server is configured the same but wasn't reachable to check. The other three repositories still merge with the agent's merge job until they switch over. The recovery actions API ran in dry run in the kind cluster, e.g. issue #265, and is checked by rendering mac-k8s's chart; its first real actions come with issue #266, and it hasn't been exercised in the EKS cluster |
 
 ## Input Document Register
 
@@ -356,4 +356,5 @@ Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`,
 | IDR-004 | `local-cluster/apps/inputs/apps.yaml`, `target-cluster/apps/inputs/apps.yaml`, `bin/ci-apps.sh` | Configuration | pc-dae-gitops/aws-eks-voters | 23 December 2026 | Internal | The apps and checks the README describes |
 | IDR-006 | Issue #230, "Orchestrator to perform recovery actions", pc-dae-gitops/mac-k8s#136 and pull request pc-dae-gitops/mac-k8s#138 | Conversation | pc-dae-gitops/aws-eks-voters and pc-dae-gitops/mac-k8s, Paul Carlton and the Claude agent | 26 December 2026 | Internal | The recovery actions API's guard rails and its `config.actions` values |
 | IDR-007 | Issue #253, the `DatasourceError` alert for `KubeContainerCPUHigh`, and the kind cluster's `mimir` namespace, its SecretStore and ExternalSecrets, and mac-k8s's `bin/deploy-apps.sh` | Conversation | pc-dae-gitops/aws-eks-voters, the alert workflow; pc-dae-gitops/mac-k8s | 27 December 2026 | Internal | The cause, the missing `mimir` Vault role, and how `deploy-apps.sh` writes a namespace's role |
+| IDR-008 | Issue #266, "Please submit a PR to turn off dry run for orchestrator actions", and issue #265's dry-run `cluster-action` notice | Conversation | pc-dae-gitops/aws-eks-voters, Paul Carlton and the Claude orchestration server | 27 December 2026 | Internal | The request to set `config.actions.dryRun: false` |
 | IDR-005 | AI Training Data / General Knowledge | AI Training Data / General Knowledge | Anthropic | June 2026 | Public | GitHub Actions variables and the REST API |
