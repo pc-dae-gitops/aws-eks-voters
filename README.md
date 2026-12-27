@@ -184,6 +184,8 @@ Grafana requests 256Mi and is limited to 1280Mi, not 1Gi. It uses about 450Mi to
 
 Loki requests 1536Mi and is limited to 2560Mi, so the upstream chart sets `GOMEMLIMIT` to 2176MiB, 85% of the limit. At a 2Gi limit it used about 1650Mi after a few hours, close to its 1740MiB `GOMEMLIMIT`, so the Go GC took its CPU, and its gRPC calls to its own pattern ingester and ingester timed out, more each hour, which fired `KubePodLogErrors` for `loki-0`, [#238](https://github.com/pc-dae-gitops/aws-eks-voters/issues/238).
 
+Loki's pattern ingester, which mines the patterns Grafana's Logs Drilldown shows, keeps them for 1h, `loki.loki.pattern_ingester.retain_for`, not Loki's default of 3h. At 3h, with the 2Gi limit, they held 1.6GB of Loki's 2GB heap, more than any other part of Loki, [#260](https://github.com/pc-dae-gitops/aws-eks-voters/issues/260). `bin/ci-apps.sh` checks that the kind cluster's monolithic Loki keeps them for no more than 1h.
+
 Set Docker Desktop's resources, in Settings > Resources > Advanced, before you create the cluster:
 
 - **Memory limit: 16GB.** This leaves 8GB for macOS and its apps.

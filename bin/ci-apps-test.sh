@@ -20,6 +20,7 @@
 # Loki on a
 # cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
 # CPU or 2Gi, or, unless it disables the pattern ingester, without pattern ingester timeouts above Loki's defaults, a
+# kind cluster's monolithic Loki that, unless it disables the pattern ingester, keeps its patterns for longer than 1h, a
 # Loki on any cluster, kind or not, monolithic or distributed, without ingestion limits above Loki's defaults, an otel
 # gateway release that tunes its memory with GOMEMLIMIT above the memory_limiter's soft limit, a spike limit not below
 # its limit or a percentage that isn't a number, or that turns on pprof on an endpoint off the loopback interface, a
@@ -32,7 +33,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.18
+# Version: 1.19
 
 set -euo pipefail
 
@@ -466,13 +467,36 @@ expect pass "a kind cluster's distributed Loki without requests" "${ROOT_DIR}/bi
     "$(loki_app distributed "${LOKI_LIMITS_YAML}" | cluster kind-loki)"
 expect pass "a monolithic Loki without component requests on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(loki_app monolithic "${LOKI_LIMITS_YAML}" | cluster eks-loki-monolithic "" false)"
-expect pass "a kind cluster's monolithic Loki with ingestion limits" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(loki_app monolithic "${LOKI_LIMITS_YAML}" | cluster kind-loki-monolithic)"
+LOKI_RETAIN_YAML='                  pattern_ingester:
+                    retain_for: 1h'
+LOKI_KIND_YAML="${LOKI_LIMITS_YAML}
+${LOKI_RETAIN_YAML}"
+expect pass "a kind cluster's monolithic Loki with ingestion limits and 1h pattern retention" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(loki_app monolithic "${LOKI_KIND_YAML}" | cluster kind-loki-monolithic)"
 expect fail "a kind cluster's monolithic Loki without ingestion limits" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(loki_app monolithic | cluster kind-loki-monolithic-no-limits)"
+    "$(loki_app monolithic "              loki:
+                loki:
+${LOKI_RETAIN_YAML}" | cluster kind-loki-monolithic-no-limits)"
 expect fail "a kind cluster's monolithic Loki with Loki's default ingestion rate" "${ROOT_DIR}/bin/ci-apps.sh" \
-    --policy-only "$(loki_app monolithic "${LOKI_LIMITS_YAML/ingestion_rate_mb: 16/ingestion_rate_mb: 4}" |
+    --policy-only "$(loki_app monolithic "${LOKI_KIND_YAML/ingestion_rate_mb: 16/ingestion_rate_mb: 4}" |
         cluster kind-loki-monolithic-default-rate)"
+expect fail "a kind cluster's monolithic Loki without pattern ingester retention" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app monolithic "${LOKI_LIMITS_YAML}" | cluster kind-loki-monolithic-no-retain)"
+expect fail "a kind cluster's monolithic Loki with Loki's default pattern ingester retention, 3h" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app monolithic "${LOKI_KIND_YAML/retain_for: 1h/retain_for: 3h}" | cluster kind-loki-monolithic-retain-3h)"
+expect fail "a kind cluster's monolithic Loki with a pattern ingester retention of 1h1s" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app monolithic "${LOKI_KIND_YAML/retain_for: 1h/retain_for: 1h1s}" |
+        cluster kind-loki-monolithic-retain-over)"
+expect fail "a kind cluster's monolithic Loki with a pattern ingester retention that isn't a duration" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app monolithic "${LOKI_KIND_YAML/retain_for: 1h/retain_for: 3600}" | cluster kind-loki-monolithic-retain-bad)"
+expect pass "a kind cluster's monolithic Loki with a pattern ingester retention of 30m" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(loki_app monolithic "${LOKI_KIND_YAML/retain_for: 1h/retain_for: 30m}" |
+        cluster kind-loki-monolithic-retain-30m)"
+expect pass "a kind cluster's monolithic Loki that disables the pattern ingester, without its retention" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(loki_app monolithic "${LOKI_KIND_YAML/retain_for: 1h/enabled: false}" | cluster kind-loki-monolithic-no-pattern)"
 expect fail "a kind cluster's distributed Loki without ingestion limits" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(loki_app distributed | cluster kind-loki-no-limits)"
 expect fail "a monolithic Loki without ingestion limits on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \

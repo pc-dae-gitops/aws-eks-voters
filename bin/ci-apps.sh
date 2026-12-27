@@ -87,6 +87,10 @@
 #    connection_timeout and client_config.remote_timeout above Loki's defaults, 2s and 5s, unless it disables the
 #    pattern ingester: pushes of a batch of logs to a pattern ingester on a busy node took over 2s, and the distributors
 #    logged an error for each. When rendered, the Loki config has those timeouts.
+#  - On a kind cluster, every monolithic loki chart release sets loki.loki.pattern_ingester.retain_for to no more than
+#    1h, unless it disables the pattern ingester: at Loki's default, 3h, the patterns it keeps held 1.6GB of Loki's 2GB
+#    heap, Loki spent its CPU on garbage collection, and its calls to its own pattern ingester and ingester timed out
+#    and logged errors, issues #200 and #260. When rendered, the Loki config has that retain_for.
 #  - On a kind cluster, every pc-dae/observability mimir chart release, chart ./mimir/mimir, sets mode monolithic, one
 #    Mimir process, as the distributed Mimir, with MinIO and Kafka, doesn't fit on the Mac, and no app releases the
 #    victoria-metrics chart, ./victoria-metrics/victoria-metrics, or is called victoria-metrics: the kind cluster's
@@ -128,7 +132,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.19
+# Version: 1.20
 
 set -euo pipefail
 
@@ -167,6 +171,8 @@ LOKI_LIMITS=(ingestion_rate_mb:4 ingestion_burst_size_mb:6)
 # Loki's default pattern ingester timeouts in seconds, under loki.pattern_ingester, a distributed Loki on a cluster that
 # isn't kind must set longer ones
 LOKI_PATTERN_TIMEOUTS=(connection_timeout:2 client_config.remote_timeout:5)
+# The longest a kind cluster's monolithic Loki's pattern ingester may keep its patterns, retain_for, in seconds
+LOKI_KIND_PATTERN_RETAIN_MAX=3600
 
 render=true
 if [[ "${1:-}" == "--policy-only" ]]; then
@@ -805,6 +811,30 @@ function loki_pattern_timeouts() {
     done
 }
 
+# loki_kind_pattern_retention <apps.yaml> <cluster-config.yaml>: on a kind cluster, the monolithic loki chart releases
+# with the pattern ingester that don't set loki.loki.pattern_ingester.retain_for to no more than
+# LOKI_KIND_PATTERN_RETAIN_MAX
+function loki_kind_pattern_retention() {
+    local apps="$1" kind release value
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    [[ "${kind}" == "true" ]] || return 0
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release value; do
+        [[ -n "${release}" ]] || continue
+        value="$(seconds "${value}")"
+        if [[ -z "${value}" ]] || ((value > LOKI_KIND_PATTERN_RETAIN_MAX)); then
+            fail "${apps}: ${release} doesn't set loki.loki.pattern_ingester.retain_for to a duration of no more than" \
+                "$((LOKI_KIND_PATTERN_RETAIN_MAX / 3600))h, at Loki's default, 3h, the patterns fill Loki's memory" \
+                "and its calls to its own pattern ingester time out, issue #260"
+        fi
+    done < <(CHART="${LOKI_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and (.values.mode // "monolithic") == "monolithic" and
+            .values.loki.loki.pattern_ingester.enabled != false) |
+        [$app.name + ", release " + .name, (.values.loki.loki.pattern_ingester.retain_for // "" | tostring)] |
+        @tsv' "${apps}")
+}
+
 # otel_gateway_memory <apps.yaml>: the otel gateway chart releases that set goMemLimitPercentage or memoryLimiter with
 # GOMEMLIMIT above the memory_limiter's soft limit, limitPercentage - spikeLimitPercentage, or too close to
 # KubeContainerMemoryHigh's threshold
@@ -1249,6 +1279,8 @@ function source_release() {
                 "${apps}: ${app}, release ${name}"
             loki_rendered_pattern_timeouts "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
                 "${apps}: ${app}, release ${name}"
+            loki_rendered_pattern_retention "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
+                "${apps}: ${app}, release ${name}"
         fi
     done
 }
@@ -1303,6 +1335,18 @@ function loki_rendered_pattern_timeouts() {
     done
 }
 
+# loki_rendered_pattern_retention <values.yaml> <rendered loki chart> <description>: the Loki config, the loki ConfigMap's
+# config.yaml, has the pattern_ingester.retain_for the values' loki.loki.pattern_ingester set
+function loki_rendered_pattern_retention() {
+    local want got config
+    want="$(yq -r '.loki.loki.pattern_ingester.retain_for // ""' "$1")"
+    [[ -n "${want}" ]] || return 0
+    config="$(yq ea -r 'select(.kind == "ConfigMap" and .metadata.name == "loki") | .data["config.yaml"]' "$2")"
+    got="$(yq -r '.pattern_ingester.retain_for // "none"' <<<"${config}")"
+    [[ "${got}" == "${want}" ]] ||
+        fail "$3: the Loki config's pattern_ingester.retain_for ${got} isn't loki.loki.pattern_ingester.retain_for ${want}"
+}
+
 if [[ "${render}" == "true" ]]; then
     "${ROOT_DIR}/bin/ci-tools.sh" kubeconform
     PATH="${HOME}/.local/bin:${PATH}"
@@ -1329,6 +1373,7 @@ for apps in "${apps_files[@]}"; do
         loki_requests "${apps}" "${cluster_config}"
         loki_limits "${apps}"
         loki_pattern_timeouts "${apps}" "${cluster_config}"
+        loki_kind_pattern_retention "${apps}" "${cluster_config}"
         mimir_kind "${apps}" "${cluster_config}"
     elif [[ "${render}" == "true" ]]; then
         fail "${apps}: no ${cluster_config} for its variables"
