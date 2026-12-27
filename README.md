@@ -160,12 +160,12 @@ The kind cluster now has:
   | --- | --- | --- |
   | otel-node, one per node | 128Mi | 512Mi |
   | otel-cluster | 256Mi | 768Mi |
-  | otel-gateway | 200Mi | 1536Mi |
+  | otel-gateway | 200Mi | 2Gi |
   | Mimir, monolithic, see [#251](https://github.com/pc-dae-gitops/aws-eks-voters/issues/251) | 512Mi | 1.5Gi |
   | Loki, see [#202](https://github.com/pc-dae-gitops/aws-eks-voters/issues/202) | 768Mi | 2Gi |
   | Grafana | 256Mi | 1Gi |
 
-  The gateway's `memory_limiter` refuses data above its soft limit. The chart's default is 60% of the memory limit, and the gateway stayed above it and refused most of its data, [#158](https://github.com/pc-dae-gitops/aws-eks-voters/issues/158). So the kind cluster's gateway sets `memoryLimiter.spikeLimitPercentage: 5`, which puts the soft limit at 70%, about 1075Mi, and `goMemLimitPercentage: 70`, so the Go GC works harder before data is refused. The node and cluster collectors send two requests at a time to the gateway, not eight, which limits what a replay of their queues has in flight in it. `bin/ci-apps.sh` checks that a gateway that sets these keeps `GOMEMLIMIT` at or below the soft limit. See "A gateway that refuses all data" in the observability repository's `otel/README.md`.
+  The gateway's `memory_limiter` refuses data above its soft limit. The chart's default is 60% of the memory limit, and the gateway stayed above it and refused most of its data, [#158](https://github.com/pc-dae-gitops/aws-eks-voters/issues/158). So the kind cluster's gateway sets `memoryLimiter.spikeLimitPercentage: 5`, which puts the soft limit at 70%, about 1434Mi, and `goMemLimitPercentage: 70`, so the Go GC works harder before data is refused. At 1536Mi the gateway's live heap was about 1.1Gi within two minutes of starting, with its sending queues empty, so it stayed above the 1075Mi soft limit and refused about a quarter of its metrics, [#235](https://github.com/pc-dae-gitops/aws-eks-voters/issues/235), and its limit is now 2Gi. Its pprof extension is on, on localhost only, to find what holds that heap, see "Profiling the gateway" in the observability repository's `otel/README.md`. The node and cluster collectors send two requests at a time to the gateway, not eight, which limits what a replay of their queues has in flight in it. `bin/ci-apps.sh` checks that a gateway that sets these keeps `GOMEMLIMIT` at or below the soft limit. See "A gateway that refuses all data" in the observability repository's `otel/README.md`.
 
 - **Fewer runners at a time, with requests about what a job uses.** Jobs beyond `maxRunners` wait in GitHub's queue. A runner the node has no room for waits as a Pending pod until another finishes.
 
