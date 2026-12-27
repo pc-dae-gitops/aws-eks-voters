@@ -749,10 +749,25 @@ APPS
 }
 expect pass "an otel gateway that doesn't tune its memory" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(gateway_app '              replicas: 1' | cluster gateway-defaults)"
-expect pass "an otel gateway with GOMEMLIMIT at the soft limit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+expect pass "an otel gateway with GOMEMLIMIT below the soft limit and the alert's threshold" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(gateway_app '              memoryLimiter:
+                spikeLimitPercentage: 5
+              goMemLimitPercentage: 60' | cluster gateway-tuned)"
+expect pass "an otel gateway with GOMEMLIMIT at the soft limit, 5 below the alert's threshold" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(gateway_app '              memoryLimiter:
+                spikeLimitPercentage: 10
+              goMemLimitPercentage: 65' | cluster gateway-at-soft)"
+# The Go GC lets the heap grow to GOMEMLIMIT, at KubeContainerMemoryHigh's 70% the alert fires, aws-eks-voters#244
+expect fail "an otel gateway with GOMEMLIMIT at the alert's threshold" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(gateway_app '              memoryLimiter:
                 spikeLimitPercentage: 5
-              goMemLimitPercentage: 70' | cluster gateway-tuned)"
+              goMemLimitPercentage: 70' | cluster gateway-at-alert)"
+if ! grep -q "otel, release otel-gateway's goMemLimitPercentage 70 is above 65, less than 5 below KubeContainerMemoryHigh" \
+    "${work}/output"; then
+    echo "FAIL: an otel gateway with GOMEMLIMIT at the alert's threshold: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
 expect pass "an otel gateway without GOMEMLIMIT" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(gateway_app '              goMemLimitPercentage: 0' | cluster gateway-no-gomemlimit)"
 expect fail "an otel gateway with the default GOMEMLIMIT above the soft limit" "${ROOT_DIR}/bin/ci-apps.sh" \
