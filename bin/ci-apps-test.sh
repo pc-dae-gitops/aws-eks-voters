@@ -22,14 +22,17 @@
 # CPU or 2Gi, or, unless it disables the pattern ingester, without pattern ingester timeouts above Loki's defaults, a
 # Loki on any cluster, kind or not, monolithic or distributed, without ingestion limits above Loki's defaults, an otel
 # gateway release that tunes its memory with GOMEMLIMIT above the memory_limiter's soft limit, a spike limit not below
-# its limit or a percentage that isn't a number, a cluster-config
+# its limit or a percentage that isn't a number, a kind cluster's mimir release that isn't monolithic, a victoria-metrics
+# app or chart release on a kind cluster, a monolithic mimir release whose chart renders the distributed Mimir, a
+# HelmRelease of mimir-distributed, and no StatefulSet mimir, as an observability main older than its mimir chart 0.2.0
+# does, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.16
+# Version: 1.17
 
 set -euo pipefail
 
@@ -474,6 +477,118 @@ expect fail "a kind cluster's distributed Loki without ingestion limits" "${ROOT
     "$(loki_app distributed | cluster kind-loki-no-limits)"
 expect fail "a monolithic Loki without ingestion limits on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(loki_app monolithic | cluster eks-loki-monolithic-no-limits "" false)"
+
+# obs_app <app> <chart> [<values YAML, indented for the release's values>]: a pc-dae/observability app, in the namespace
+# and with a release called <app>
+function obs_app() {
+    local values="${3:-}"
+    [[ -n "${values}" ]] || values='              {}'
+    cat <<APP
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: $1
+        namespace: $1
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+        releases:
+          - name: $1
+            chart: $2
+            values:
+${values}
+APP
+}
+expect pass "a kind cluster's monolithic mimir release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app mimir ./mimir/mimir '              mode: monolithic' | cluster kind-mimir-monolithic)"
+expect fail "a kind cluster's distributed mimir release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app mimir ./mimir/mimir '              mode: distributed' | cluster kind-mimir-distributed)"
+expect fail "a kind cluster's mimir release without mode, the chart's default is distributed" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(obs_app mimir ./mimir/mimir | cluster kind-mimir-no-mode)"
+expect pass "a distributed mimir release on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app mimir ./mimir/mimir '              mode: distributed' | cluster eks-mimir-distributed "" false)"
+expect fail "a kind cluster's victoria-metrics chart release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app metrics ./victoria-metrics/victoria-metrics '              mode: single' | cluster kind-vm-chart)"
+expect fail "a kind cluster's victoria-metrics app" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app victoria-metrics ./other/chart | cluster kind-vm-app)"
+expect pass "a victoria-metrics app on a cluster that isn't kind" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app victoria-metrics ./victoria-metrics/victoria-metrics '              mode: single' |
+        cluster eks-vm "" false)"
+
+# A monolithic mimir release rendered against a stand-in observability repository, SOURCE_REPOS_DIR: a chart that
+# renders the StatefulSet mimir and the Service mimir-gateway passes, one that ignores mode and renders a HelmRelease of
+# mimir-distributed, as an observability main older than its mimir chart 0.2.0 does, fails. Needs kubeconform's
+# schemas, from the network
+# mimir_chart <folder> <template>: a stand-in mimir chart, ./mimir/mimir, at <folder>/pc-dae/observability/main
+function mimir_chart() {
+    local chart="${work}/$1/pc-dae/observability/main/mimir/mimir"
+    mkdir -p "${chart}/templates"
+    printf 'apiVersion: v2\nname: mimir\nversion: 0.1.0\n' > "${chart}/Chart.yaml"
+    echo 'mode: distributed' > "${chart}/values.yaml"
+    cat > "${chart}/templates/mimir.yaml"
+}
+mimir_chart mimir-new <<'CHART'
+apiVersion: v1
+kind: Service
+metadata:
+  name: mimir-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: mimir
+  ports:
+    - port: 80
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mimir
+spec:
+  serviceName: mimir-gateway
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mimir
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mimir
+    spec:
+      containers:
+        - name: mimir
+          image: grafana/mimir:3.2.7
+CHART
+mimir_chart mimir-old <<'CHART'
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: mimir-upstream
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: mimir-distributed
+      version: 6.2.3
+      sourceRef:
+        kind: GitRepository
+        name: mimir
+CHART
+obs_app mimir ./mimir/mimir '              mode: monolithic' | cluster mimir-render > /dev/null
+expect pass "a monolithic mimir release whose chart renders the StatefulSet mimir" \
+    env SOURCE_REPOS_DIR="${work}/mimir-new" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/mimir-render/apps/inputs/apps.yaml"
+expect fail "a monolithic mimir release whose chart renders a HelmRelease of mimir-distributed" \
+    env SOURCE_REPOS_DIR="${work}/mimir-old" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/mimir-render/apps/inputs/apps.yaml"
+if ! grep -q "renders a HelmRelease of mimir-distributed" "${work}/output"; then
+    echo "FAIL: a monolithic mimir release whose chart renders mimir-distributed: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
 
 # voters_app [<config YAML, indented for an app's config>]: a pc-dae-voters/voters app
 function voters_app() {
