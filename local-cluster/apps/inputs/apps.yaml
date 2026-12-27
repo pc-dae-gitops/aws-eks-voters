@@ -286,13 +286,16 @@ spec:
               # The chart's 256Mi request and 1Gi limit are too small for this cluster's logs and Grafana's logs alert
               # rules, which count every container's error and warning lines each minute: at 1Gi Loki was OOM killed
               # and spent its CPU on garbage collection, and the rules' queries timed out, raising DatasourceError
-              # alerts, see issue #202. The upstream chart sets GOMEMLIMIT to 85% of the limit
+              # alerts, see issue #202. The upstream chart sets GOMEMLIMIT to 85% of the limit. At 2Gi, GOMEMLIMIT
+              # 1740MiB, Loki used about 1650Mi after a few hours, and its calls to its own pattern ingester and
+              # ingester timed out, more each hour, which fired KubePodLogErrors for loki-0, see issue #238. The request
+              # is about what it uses, and the 2560Mi limit puts GOMEMLIMIT at 2176MiB
               resources:
                 requests:
                   cpu: 100m
-                  memory: 768Mi
+                  memory: 1536Mi
                 limits:
-                  memory: 2Gi
+                  memory: 2560Mi
               loki:
                 ingress:
                   enabled: true  # Loki has no UI, / redirects to /services which lists the state of the Loki components
