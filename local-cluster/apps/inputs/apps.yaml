@@ -239,14 +239,19 @@ spec:
               # bin/ci-apps.sh checks it renders monolithic
               mode: monolithic
               monolithic:
-                # The chart's are 512Mi and 2Gi. The VMSingle this replaced was 768Mi and 1536Mi, see the Memory
-                # section of README.md
+                # The chart's are 512Mi and 2Gi, see the Memory section of README.md. At 512Mi and 1536Mi, with the
+                # chart's GOMEMLIMIT, 85% of the limit, 1305MiB, Mimir's heap in use peaked at about 1050Mi with
+                # 260k series in its ingester, and its working set sat at about 1.0Gi to 1.3Gi, as the Go GC lets the
+                # heap grow to GOMEMLIMIT, above Grafana's KubeContainerMemoryHigh threshold, 70% of the limit,
+                # aws-eks-voters#281. 2Gi with GOMEMLIMIT at 60%, about 1228MiB, keeps that heap below GOMEMLIMIT and
+                # GOMEMLIMIT 10 points below the alert's 1434Mi. The request is what it uses most of the time
                 resources:
                   requests:
                     cpu: 50m
-                    memory: 512Mi
+                    memory: 1Gi
                   limits:
-                    memory: 1536Mi
+                    memory: 2Gi
+                goMemLimitPercentage: 60
                 storage:
                   size: 10Gi
               retention:
