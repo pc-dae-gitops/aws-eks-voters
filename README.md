@@ -1,5 +1,5 @@
 > **Classification:** Internal
-> **Document Status:** Draft v0.3
+> **Document Status:** Draft v0.4
 > **Review Status:** Unreviewed AI output
 
 # Template for deploying K8s Cluster
@@ -76,6 +76,14 @@ export GITHUB_CLAUDE_ORCHESTRATOR_APP_PRIVATE_KEY="$(cat .../<app name>.<date>.p
 ```
 
 Other secrets are loaded into Vault by `secrets.sh` from JSON files in `resources/secrets`, the file path is the Vault secret name. These files are passed through `envsubst`, so reference environment variables set in your bash profile rather than putting secret values in them.
+
+When a pull request adds an app in a new namespace to an `apps.yaml`, or moves an app to one, run `deploy-apps.sh` for that cluster, from this repository's top level folder, after it merges. `deploy-apps.sh` writes the namespace's Vault role, which its `vault` SecretStore logs in with. Until it runs, Vault answers `invalid role name "<namespace>"`, so the namespace's ExternalSecrets don't sync. The namespace's Kustomization, `namespace-<namespace>`, then fails its health checks, and the app's Kustomizations wait on it, so the app is never deployed. For example, the `mimir` app, issue #253:
+
+```bash
+kubectl -n mimir describe secretstore vault    # invalid role name "mimir" until deploy-apps.sh runs
+deploy-apps.sh
+kubectl -n mimir get secretstore,externalsecret  # Ready, SecretSynced
+```
 
 ### DNS
 
@@ -322,12 +330,12 @@ Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`,
 
 | Field | Value |
 | --- | --- |
-| AI Involvement | Edited: the Claude agent edits this README in its pull requests, e.g. the Claude orchestration server's section for issues #153, #167 and #230 |
+| AI Involvement | Edited: the Claude agent edits this README in its pull requests, e.g. the Claude orchestration server's section for issues #153, #167 and #230, and the Secrets section's note on new apps' Vault roles for issue #253 |
 | AI Model | Claude Opus 5.5 (`claude-opus-5-5`) |
 | AI Platform | Claude Code, through the Claude agent's GitHub Actions workflow |
 | Human Accountable | Paul Carlton |
-| Date of Generation | 23 December 2026, updated 26 December 2026 |
-| Document Status | Draft v0.3 |
+| Date of Generation | 23 December 2026, updated 27 December 2026 |
+| Document Status | Draft v0.4 |
 | Review Status | Unreviewed AI output |
 | Classification | Internal |
 | Intended Audience and Distribution Scope | The maintainers of pc-dae-gitops/aws-eks-voters and its related repositories |
@@ -343,4 +351,5 @@ Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`,
 | IDR-003 | `images/claude-orchestrator`, `local-cluster/apps/claude-orchestrator/chart`, `bin/runner-prefix.sh`, `.github/workflows/claude-agent.yaml` and README | Source code | pc-dae-gitops/mac-k8s | 23 December 2026 | Internal | The server's configuration and how `RUNNER_PREFIX` moves the runners |
 | IDR-004 | `local-cluster/apps/inputs/apps.yaml`, `target-cluster/apps/inputs/apps.yaml`, `bin/ci-apps.sh` | Configuration | pc-dae-gitops/aws-eks-voters | 23 December 2026 | Internal | The apps and checks the README describes |
 | IDR-006 | Issue #230, "Orchestrator to perform recovery actions", pc-dae-gitops/mac-k8s#136 and pull request pc-dae-gitops/mac-k8s#138 | Conversation | pc-dae-gitops/aws-eks-voters and pc-dae-gitops/mac-k8s, Paul Carlton and the Claude agent | 26 December 2026 | Internal | The recovery actions API's guard rails and its `config.actions` values |
+| IDR-007 | Issue #253, the `DatasourceError` alert for `KubeContainerCPUHigh`, and the kind cluster's `mimir` namespace, its SecretStore and ExternalSecrets, and mac-k8s's `bin/deploy-apps.sh` | Conversation | pc-dae-gitops/aws-eks-voters, the alert workflow; pc-dae-gitops/mac-k8s | 27 December 2026 | Internal | The cause, the missing `mimir` Vault role, and how `deploy-apps.sh` writes a namespace's role |
 | IDR-005 | AI Training Data / General Knowledge | AI Training Data / General Knowledge | Anthropic | June 2026 | Public | GitHub Actions variables and the REST API |
