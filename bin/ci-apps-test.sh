@@ -27,7 +27,9 @@
 # its limit or a percentage that isn't a number, or that turns on pprof on an endpoint off the loopback interface, a
 # kind cluster's mimir release that isn't monolithic, a victoria-metrics app or chart release on a kind cluster, a
 # monolithic mimir release whose chart renders the distributed Mimir, a HelmRelease of mimir-distributed, and no
-# StatefulSet mimir, as an observability main older than its mimir chart 0.2.0 does, a kind cluster's grafana release
+# StatefulSet mimir, as an observability main older than its mimir chart 0.2.0 does, a monolithic mimir release with
+# GOMEMLIMIT, monolithic.goMemLimitPercentage, the chart's 85% by default, less than 5 points below
+# KubeContainerMemoryHigh's 70% or not a number, or whose chart renders another GOMEMLIMIT, a kind cluster's grafana release
 # without grafana.persistence.enabled true, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
@@ -35,7 +37,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.20
+# Version: 1.21
 
 set -euo pipefail
 
@@ -553,8 +555,40 @@ spec:
 ${values}
 APP
 }
+# MIMIR_MONOLITHIC: a monolithic mimir release's values, with GOMEMLIMIT below KubeContainerMemoryHigh's threshold
+MIMIR_MONOLITHIC='              mode: monolithic
+              monolithic:
+                resources:
+                  limits:
+                    memory: 2Gi
+                goMemLimitPercentage: 60'
 expect pass "a kind cluster's monolithic mimir release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(obs_app mimir ./mimir/mimir '              mode: monolithic' | cluster kind-mimir-monolithic)"
+    "$(obs_app mimir ./mimir/mimir "${MIMIR_MONOLITHIC}" | cluster kind-mimir-monolithic)"
+# The Go GC lets the heap grow to GOMEMLIMIT, with the chart's 85% Mimir sat above KubeContainerMemoryHigh's 70%,
+# aws-eks-voters#281
+expect fail "a monolithic mimir release with the chart's default GOMEMLIMIT" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic' | cluster kind-mimir-default-gomem)"
+if ! grep -q "mimir, release mimir's monolithic.goMemLimitPercentage 85 is above 65" "${work}/output"; then
+    echo "FAIL: a monolithic mimir release with the chart's default GOMEMLIMIT: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a monolithic mimir release with GOMEMLIMIT at the alert's threshold" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 70' | cluster kind-mimir-gomem-alert)"
+expect pass "a monolithic mimir release with GOMEMLIMIT 5 below the alert's threshold" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 65' | cluster kind-mimir-gomem-65)"
+expect pass "a monolithic mimir release without GOMEMLIMIT" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 0' | cluster kind-mimir-no-gomem)"
+expect fail "a monolithic mimir release with a GOMEMLIMIT percentage that isn't a number" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: "60%"' | cluster kind-mimir-gomem-string)"
 expect fail "a kind cluster's distributed mimir release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(obs_app mimir ./mimir/mimir '              mode: distributed' | cluster kind-mimir-distributed)"
 expect fail "a kind cluster's mimir release without mode, the chart's default is distributed" \
@@ -609,6 +643,12 @@ spec:
       containers:
         - name: mimir
           image: grafana/mimir:3.2.7
+          env:
+            - name: GOMEMLIMIT
+              value: {{ .Values.gomemlimit | default "1228MiB" }}
+          resources:
+            limits:
+              memory: {{ .Values.monolithic.resources.limits.memory }}
 CHART
 mimir_chart mimir-old <<'CHART'
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -625,13 +665,23 @@ spec:
         kind: GitRepository
         name: mimir
 CHART
-obs_app mimir ./mimir/mimir '              mode: monolithic' | cluster mimir-render > /dev/null
+obs_app mimir ./mimir/mimir "${MIMIR_MONOLITHIC}" | cluster mimir-render > /dev/null
 expect pass "a monolithic mimir release whose chart renders the StatefulSet mimir" \
     env SOURCE_REPOS_DIR="${work}/mimir-new" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/mimir-render/apps/inputs/apps.yaml"
 expect fail "a monolithic mimir release whose chart renders a HelmRelease of mimir-distributed" \
     env SOURCE_REPOS_DIR="${work}/mimir-old" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/mimir-render/apps/inputs/apps.yaml"
 if ! grep -q "renders a HelmRelease of mimir-distributed" "${work}/output"; then
     echo "FAIL: a monolithic mimir release whose chart renders mimir-distributed: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# A chart that renders a GOMEMLIMIT other than monolithic.goMemLimitPercentage of the memory limit, 60% of 2Gi
+printf '              gomemlimit: 1740MiB\n' >> "${work}/mimir-render/apps/inputs/apps.yaml"
+expect fail "a monolithic mimir release whose chart renders another GOMEMLIMIT" \
+    env SOURCE_REPOS_DIR="${work}/mimir-new" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/mimir-render/apps/inputs/apps.yaml"
+if ! grep -q "Mimir's GOMEMLIMIT 1740MiB isn't monolithic.goMemLimitPercentage 60% of its memory limit 2Gi, 1228MiB" \
+    "${work}/output"; then
+    echo "FAIL: a monolithic mimir release whose chart renders another GOMEMLIMIT: not reported" >&2
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi

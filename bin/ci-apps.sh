@@ -114,6 +114,11 @@
 #    Grafana's KubeContainerMemoryHigh threshold, OTEL_GATEWAY_ALERT_PERCENT of the memory limit: the Go GC lets the
 #    heap grow to GOMEMLIMIT, and the working set is the heap and more, so with GOMEMLIMIT at the threshold the kind
 #    cluster's gateway sat at it and the alert fired whenever it had a backlog, aws-eks-voters#244.
+#  - Every monolithic pc-dae/observability mimir chart release, chart ./mimir/mimir with mode monolithic, keeps
+#    GOMEMLIMIT, monolithic.goMemLimitPercentage, the chart's default 85, 0 for none, at least
+#    OTEL_GATEWAY_ALERT_HEADROOM points below KubeContainerMemoryHigh's threshold, for the same reason: with the
+#    chart's 85% the kind cluster's Mimir's working set sat above the threshold, aws-eks-voters#281. When rendered, the
+#    mimir StatefulSet's GOMEMLIMIT is goMemLimitPercentage of its memory limit.
 #  - Every otel gateway chart release that turns on the pprof extension, pprof.enabled, keeps its endpoint on the
 #    loopback interface, localhost or 127.0.0.1 with a port, the chart's default localhost:1777: its profiles aren't
 #    authenticated, aws-eks-voters#235. When rendered, the gateway-collector ConfigMap's pprof extension has that
@@ -139,7 +144,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.21
+# Version: 1.22
 
 set -euo pipefail
 
@@ -170,6 +175,8 @@ OTEL_GATEWAY_PPROF_ENDPOINT="localhost:1777"
 # how far below it a tuned gateway's GOMEMLIMIT must be, for what the working set holds besides the Go heap
 OTEL_GATEWAY_ALERT_PERCENT=70
 OTEL_GATEWAY_ALERT_HEADROOM=5
+# The observability mimir chart's default monolithic.goMemLimitPercentage
+MIMIR_GOMEMLIMIT_DEFAULT=85
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
     gateway)
 # Minimum requests, <component>:<millicores>:<Mi>, for a distributed Loki's components on a cluster that isn't kind
@@ -908,6 +915,48 @@ function otel_gateway_memory() {
             (.values.memoryLimiter.spikeLimitPercentage // strenv(SPIKE) | tostring)] | @tsv' "${apps}")
 }
 
+# mimir_memory <apps.yaml>: the monolithic mimir chart releases whose GOMEMLIMIT, monolithic.goMemLimitPercentage,
+# isn't a whole number or is too close to KubeContainerMemoryHigh's threshold
+function mimir_memory() {
+    local apps="$1" release gomem max=$((OTEL_GATEWAY_ALERT_PERCENT - OTEL_GATEWAY_ALERT_HEADROOM))
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release gomem; do
+        [[ -n "${release}" ]] || continue
+        if ! [[ "${gomem}" =~ ^[0-9]+$ ]]; then
+            fail "${apps}: ${release}'s monolithic.goMemLimitPercentage ${gomem} isn't a whole number"
+        elif ((gomem > max)); then
+            fail "${apps}: ${release}'s monolithic.goMemLimitPercentage ${gomem} is above ${max}, less than" \
+                "${OTEL_GATEWAY_ALERT_HEADROOM} below KubeContainerMemoryHigh's ${OTEL_GATEWAY_ALERT_PERCENT}% of the" \
+                "memory limit, so the Go GC lets Mimir's heap sit above the alert's threshold, aws-eks-voters#281," \
+                "set it at or below ${max}, or 0"
+        fi
+    done < <(CHART="${MIMIR_CHART}" GOMEM="${MIMIR_GOMEMLIMIT_DEFAULT}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select((.chart // "") | sub("/$"; "") == strenv(CHART)) | select((.values.mode // "") == "monolithic") |
+        [$app.name + ", release " + .name, (.values.monolithic.goMemLimitPercentage // strenv(GOMEM) | tostring)] |
+        @tsv' "${apps}")
+}
+
+# mimir_rendered_memory <values.yaml> <rendered mimir chart> <description>: in monolithic mode, the mimir
+# StatefulSet's GOMEMLIMIT is monolithic.goMemLimitPercentage of its memory limit, none for 0
+function mimir_rendered_memory() {
+    local gomem memory want got
+    [[ "$(yq -r '.mode // ""' "$1")" == "monolithic" ]] || return 0
+    gomem="$(yq -r ".monolithic.goMemLimitPercentage // ${MIMIR_GOMEMLIMIT_DEFAULT}" "$1")"
+    memory="$(yq ea -r 'select(.kind == "StatefulSet" and .metadata.name == "mimir") |
+        .spec.template.spec.containers[0].resources.limits.memory // ""' "$2" | head -n 1)"
+    got="$(yq ea -r 'select(.kind == "StatefulSet" and .metadata.name == "mimir") |
+        .spec.template.spec.containers[0].env // [] | .[] | select(.name == "GOMEMLIMIT") | .value' "$2" | head -n 1)"
+    if [[ "${gomem}" == "0" || -z "${memory}" ]]; then
+        want=""
+    else
+        want="$(($(mebibytes "${memory}") * gomem / 100))MiB"
+    fi
+    [[ "${got}" == "${want}" ]] ||
+        fail "$3: Mimir's GOMEMLIMIT ${got:-none} isn't monolithic.goMemLimitPercentage ${gomem}% of its memory" \
+            "limit ${memory:-none}, ${want:-none}"
+}
+
 # otel_gateway_pprof <apps.yaml>: the otel gateway chart releases that turn on the pprof extension with an endpoint
 # that isn't on the loopback interface
 function otel_gateway_pprof() {
@@ -1271,6 +1320,7 @@ function source_release() {
     fi
     if [[ "${chart%/}" == "${MIMIR_CHART}" ]]; then
         mimir_rendered_monolithic "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
+        mimir_rendered_memory "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
     fi
 
     # The upstream charts the release's HelmReleases install, rendered with their values as Flux would. The resources
@@ -1399,6 +1449,7 @@ for apps in "${apps_files[@]}"; do
     policy "${apps}"
     otel_gateway_memory "${apps}"
     otel_gateway_pprof "${apps}"
+    mimir_memory "${apps}"
     cluster_config="$(dirname "$(dirname "$(dirname "${apps}")")")/flux/cluster-config.yaml"
     if [[ -f "${cluster_config}" ]]; then
         registry "${cluster_config}"
