@@ -90,7 +90,10 @@
 #  - On a kind cluster, every monolithic loki chart release sets loki.loki.pattern_ingester.retain_for to no more than
 #    1h, unless it disables the pattern ingester: at Loki's default, 3h, the patterns it keeps held 1.6GB of Loki's 2GB
 #    heap, Loki spent its CPU on garbage collection, and its calls to its own pattern ingester and ingester timed out
-#    and logged errors, issues #200 and #260. When rendered, the Loki config has that retain_for.
+#    and logged errors, issues #200 and #260. It also sets max_chunk_age to no more than 15m, and no more than
+#    retain_for, as Loki requires: each pattern's chunk preallocates a sample for every 10s of max_chunk_age, so at
+#    Loki's default, 1h, the chunks still held 850MB of Loki's 1.6GB heap with a 1h retain_for, issue #273. When
+#    rendered, the Loki config has that retain_for and max_chunk_age.
 #  - On a kind cluster, every pc-dae/observability mimir chart release, chart ./mimir/mimir, sets mode monolithic, one
 #    Mimir process, as the distributed Mimir, with MinIO and Kafka, doesn't fit on the Mac, and no app releases the
 #    victoria-metrics chart, ./victoria-metrics/victoria-metrics, or is called victoria-metrics: the kind cluster's
@@ -132,7 +135,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.20
+# Version: 1.21
 
 set -euo pipefail
 
@@ -171,8 +174,9 @@ LOKI_LIMITS=(ingestion_rate_mb:4 ingestion_burst_size_mb:6)
 # Loki's default pattern ingester timeouts in seconds, under loki.pattern_ingester, a distributed Loki on a cluster that
 # isn't kind must set longer ones
 LOKI_PATTERN_TIMEOUTS=(connection_timeout:2 client_config.remote_timeout:5)
-# The longest a kind cluster's monolithic Loki's pattern ingester may keep its patterns, retain_for, in seconds
-LOKI_KIND_PATTERN_RETAIN_MAX=3600
+# The longest a kind cluster's monolithic Loki's pattern ingester may keep its patterns, retain_for, and a pattern's
+# chunk may span, max_chunk_age, in seconds, <setting>:<seconds>:<issue>
+LOKI_KIND_PATTERN_MAX=(retain_for:3600:260 max_chunk_age:900:273)
 
 render=true
 if [[ "${1:-}" == "--policy-only" ]]; then
@@ -812,26 +816,37 @@ function loki_pattern_timeouts() {
 }
 
 # loki_kind_pattern_retention <apps.yaml> <cluster-config.yaml>: on a kind cluster, the monolithic loki chart releases
-# with the pattern ingester that don't set loki.loki.pattern_ingester.retain_for to no more than
-# LOKI_KIND_PATTERN_RETAIN_MAX
+# with the pattern ingester that don't set each of LOKI_KIND_PATTERN_MAX's loki.loki.pattern_ingester settings to no
+# more than its maximum, or that set max_chunk_age above retain_for, which Loki refuses to start with
 function loki_kind_pattern_retention() {
-    local apps="$1" kind release value
+    local apps="$1" kind release retain age entry name max issue value
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
     [[ "${kind}" == "true" ]] || return 0
     # shellcheck disable=SC2016 # $app is a yq variable
-    while IFS=$'\t' read -r release value; do
+    while IFS=$'\t' read -r release retain age; do
         [[ -n "${release}" ]] || continue
-        value="$(seconds "${value}")"
-        if [[ -z "${value}" ]] || ((value > LOKI_KIND_PATTERN_RETAIN_MAX)); then
-            fail "${apps}: ${release} doesn't set loki.loki.pattern_ingester.retain_for to a duration of no more than" \
-                "$((LOKI_KIND_PATTERN_RETAIN_MAX / 3600))h, at Loki's default, 3h, the patterns fill Loki's memory" \
-                "and its calls to its own pattern ingester time out, issue #260"
+        for entry in "${LOKI_KIND_PATTERN_MAX[@]}"; do
+            IFS=: read -r name max issue <<<"${entry}"
+            if [[ "${name}" == "retain_for" ]]; then value="${retain}"; else value="${age}"; fi
+            value="$(seconds "${value}")"
+            if [[ -z "${value}" ]] || ((value > max)); then
+                fail "${apps}: ${release} doesn't set loki.loki.pattern_ingester.${name} to a duration of no more" \
+                    "than $((max / 60))m, at Loki's default the patterns fill Loki's memory and its calls to its own" \
+                    "pattern ingester time out, issue #${issue}"
+            fi
+        done
+        retain="$(seconds "${retain}")"
+        age="$(seconds "${age}")"
+        if [[ -n "${retain}" && -n "${age}" ]] && ((age > retain)); then
+            fail "${apps}: ${release}'s loki.loki.pattern_ingester.max_chunk_age is longer than its retain_for, Loki" \
+                "won't start"
         fi
     done < <(CHART="${LOKI_CHART}" yq -r '
         .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
         select(.chart == strenv(CHART) and (.values.mode // "monolithic") == "monolithic" and
             .values.loki.loki.pattern_ingester.enabled != false) |
-        [$app.name + ", release " + .name, (.values.loki.loki.pattern_ingester.retain_for // "" | tostring)] |
+        [$app.name + ", release " + .name, (.values.loki.loki.pattern_ingester.retain_for // "" | tostring),
+            (.values.loki.loki.pattern_ingester.max_chunk_age // "" | tostring)] |
         @tsv' "${apps}")
 }
 
@@ -1336,15 +1351,17 @@ function loki_rendered_pattern_timeouts() {
 }
 
 # loki_rendered_pattern_retention <values.yaml> <rendered loki chart> <description>: the Loki config, the loki ConfigMap's
-# config.yaml, has the pattern_ingester.retain_for the values' loki.loki.pattern_ingester set
+# config.yaml, has the pattern_ingester.retain_for and max_chunk_age the values' loki.loki.pattern_ingester set
 function loki_rendered_pattern_retention() {
-    local want got config
-    want="$(yq -r '.loki.loki.pattern_ingester.retain_for // ""' "$1")"
-    [[ -n "${want}" ]] || return 0
+    local name want got config
     config="$(yq ea -r 'select(.kind == "ConfigMap" and .metadata.name == "loki") | .data["config.yaml"]' "$2")"
-    got="$(yq -r '.pattern_ingester.retain_for // "none"' <<<"${config}")"
-    [[ "${got}" == "${want}" ]] ||
-        fail "$3: the Loki config's pattern_ingester.retain_for ${got} isn't loki.loki.pattern_ingester.retain_for ${want}"
+    for name in retain_for max_chunk_age; do
+        want="$(yq -r ".loki.loki.pattern_ingester.${name} // \"\"" "$1")"
+        [[ -n "${want}" ]] || continue
+        got="$(yq -r ".pattern_ingester.${name} // \"none\"" <<<"${config}")"
+        [[ "${got}" == "${want}" ]] ||
+            fail "$3: the Loki config's pattern_ingester.${name} ${got} isn't loki.loki.pattern_ingester.${name} ${want}"
+    done
 }
 
 if [[ "${render}" == "true" ]]; then
