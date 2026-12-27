@@ -11,9 +11,9 @@
 # cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a runner set on a cluster that isn't
 # kind that prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a Claude agent
 # runner set without the Grafana Viewer token, CLAUDE_AGENT_GRAFANA_URL, the CA for Grafana's ingress, on a kind cluster
-# targetReader or with the target cluster's Grafana, or on a cluster that isn't kind AWS_REGION or its namespace in the
-# EKS config's claude_agent_namespaces, an EKS config naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one
-# other than local on a kind cluster, or other than its Claude agent runner sets' prefix on a cluster that isn't kind,
+# targetReader, with the target cluster's Grafana, or with its own Grafana's ingress without runner.hostAliases for it,
+# or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces, an EKS config
+# naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one other than local on a kind cluster, or other than its Claude agent runner sets' prefix on a cluster that isn't kind,
 # or with a mac-k8s chart that doesn't declare it, with config.actions.enabled or dryRun not a boolean, with actions on
 # and admissionPolicy off, deniedNamespaces without flux-system, or a mac-k8s chart without config.actions, two of them, one with a GitHub App ID that isn't an environment variable or a repository in a namespace that isn't a Claude
 # agent runner set's, a Claude agent runner set without sessionStore, with another sessionStore.url or a namespace the
@@ -342,6 +342,26 @@ expect pass "a Claude agent runner set with Grafana's Service, over http, and no
 expect fail "a kind cluster's Claude agent runner set with the target cluster's Grafana" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app claude-example "${KIND_CLAUDE/grafana.example.com/grafana.\${targetDnsSuffix\}}" \
         "${GRAFANA_SECRET}" | cluster claude-target-grafana)"
+# A kind cluster's Claude agent runner set with its own Grafana's ingress, which resolves to the Mac's loopback in pods,
+# needs a runner.hostAliases entry for it
+# shellcheck disable=SC2016 # Flux's variables, substituted by deploy-apps.sh, not the shell
+INGRESS_CLAUDE="${KIND_CLAUDE/grafana.example.com/grafana.\${dnsSuffix\}}"
+# shellcheck disable=SC2016 # Flux's variables, substituted by deploy-apps.sh, not the shell
+HOST_ALIASES='                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}'
+expect pass "a kind cluster's Claude agent runner set with its own Grafana's ingress and a hostAliases entry for it" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${INGRESS_CLAUDE/${CLAUDE_ENV_FROM}/${HOST_ALIASES}
+${CLAUDE_ENV_FROM}}" "${GRAFANA_SECRET}" | cluster claude-ingress-grafana)"
+expect fail "a kind cluster's Claude agent runner set with its own Grafana's ingress and no hostAliases" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${INGRESS_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-ingress-no-aliases)"
+expect fail "a kind cluster's Claude agent runner set with its own Grafana's ingress and hostAliases for another host" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${INGRESS_CLAUDE/${CLAUDE_ENV_FROM}/${HOST_ALIASES/grafana./vault.}
+${CLAUDE_ENV_FROM}}" "${GRAFANA_SECRET}" | cluster claude-ingress-other-alias)"
 expect fail "a kind cluster's Claude agent runner set without targetReader" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app claude-example "${KIND_CLAUDE/${KIND_TARGET_READER}/}" "${GRAFANA_SECRET}" |
         cluster claude-no-target-reader)"

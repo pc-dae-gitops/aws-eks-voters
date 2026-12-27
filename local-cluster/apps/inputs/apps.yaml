@@ -772,10 +772,19 @@ spec:
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
-                  # This cluster's Grafana, its Service, which has the alerts the agent triages and is there when the
-                  # EKS target cluster isn't, #283
+                  # This cluster's Grafana, its ingress, which has the alerts the agent triages and is there when the
+                  # EKS target cluster isn't, #283. Its certificate is from the local CA, customCA
                   - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: http://grafana.grafana.svc
+                    value: https://grafana.${dnsSuffix}
+                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt
+                # In the kind cluster the ingress domain resolves to the Mac's loopback, so send Grafana's ingress name
+                # to the ingress Service's ClusterIP, as the vault chart does. Needs the arc-runners chart's
+                # runner.hostAliases, pc-dae-gitops/mac-k8s#158
+                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
@@ -887,10 +896,19 @@ spec:
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
-                  # This cluster's Grafana, its Service, which has the alerts the agent triages and is there when the
-                  # EKS target cluster isn't, #283
+                  # This cluster's Grafana, its ingress, which has the alerts the agent triages and is there when the
+                  # EKS target cluster isn't, #283. Its certificate is from the local CA, customCA
                   - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: http://grafana.grafana.svc
+                    value: https://grafana.${dnsSuffix}
+                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt
+                # In the kind cluster the ingress domain resolves to the Mac's loopback, so send Grafana's ingress name
+                # to the ingress Service's ClusterIP, as the vault chart does. Needs the arc-runners chart's
+                # runner.hostAliases, pc-dae-gitops/mac-k8s#158
+                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
@@ -1002,10 +1020,19 @@ spec:
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
-                  # This cluster's Grafana, its Service, which has the alerts the agent triages and is there when the
-                  # EKS target cluster isn't, #283
+                  # This cluster's Grafana, its ingress, which has the alerts the agent triages and is there when the
+                  # EKS target cluster isn't, #283. Its certificate is from the local CA, customCA
                   - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: http://grafana.grafana.svc
+                    value: https://grafana.${dnsSuffix}
+                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt
+                # In the kind cluster the ingress domain resolves to the Mac's loopback, so send Grafana's ingress name
+                # to the ingress Service's ClusterIP, as the vault chart does. Needs the arc-runners chart's
+                # runner.hostAliases, pc-dae-gitops/mac-k8s#158
+                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
@@ -1117,10 +1144,19 @@ spec:
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
                     value: ${GitHubOrg}/${GitHubRepo}
-                  # This cluster's Grafana, its Service, which has the alerts the agent triages and is there when the
-                  # EKS target cluster isn't, #283
+                  # This cluster's Grafana, its ingress, which has the alerts the agent triages and is there when the
+                  # EKS target cluster isn't, #283. Its certificate is from the local CA, customCA
                   - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: http://grafana.grafana.svc
+                    value: https://grafana.${dnsSuffix}
+                  - name: CLAUDE_AGENT_GRAFANA_CA_FILE
+                    value: /etc/ssl/certs/custom-ca.crt
+                # In the kind cluster the ingress domain resolves to the Mac's loopback, so send Grafana's ingress name
+                # to the ingress Service's ClusterIP, as the vault chart does. Needs the arc-runners chart's
+                # runner.hostAliases, pc-dae-gitops/mac-k8s#158
+                hostAliases:
+                  - ip: ${clusterIP}
+                    hostnames:
+                      - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
               # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
