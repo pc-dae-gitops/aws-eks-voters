@@ -52,6 +52,9 @@ jobs:
     runs-on: ${{ format('{0}pc-dae-gitops-aws-eks-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # bin/ci-orchestrator-image.sh compares the claude-orchestrator pin with the base's
+          fetch-depth: 0
       - run: bin/ci-apps.sh
       # The apps a cluster has commented out, e.g. target-cluster's, restored, and the grafana app's GitHub alerting
       - run: bin/ci-apps-restored.sh
@@ -62,8 +65,12 @@ jobs:
       - run: bin/ci-runner-image.sh
       # The voters apps' images, at their votersImageTag, are published on Docker Hub
       - run: bin/ci-voters-images.sh
-      # The claude-orchestrator releases pin the same x.y.z imageTag, published on Docker Hub, not the chart's latest
-      - run: bin/ci-orchestrator-image.sh
+      # The claude-orchestrator releases pin the same x.y.z imageTag, published on Docker Hub, not the chart's latest.
+      # A pin behind mac-k8s main's chart's appVersion fails only when the change alters the pin, otherwise it warns,
+      # issue #363
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bin/ci-orchestrator-image.sh --base "${BASE}"
       # The pinned claude-orchestrator image loads the config mac-k8s main's chart renders for it, as Flux renders the
       # chart from main but runs the pinned image, issue #320
       - run: bin/ci-orchestrator-config.sh
