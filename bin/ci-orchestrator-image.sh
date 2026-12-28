@@ -8,17 +8,21 @@
 #    would override it
 #  - that tag is published on Docker Hub, docker.io/paulcarltondae/claude-orchestrator, so Flux never deploys an image
 #    mac-k8s's CD hasn't pushed yet, which left claude-orchestrator-0 in ImagePullBackOff, #274 and #275.
-#    --offline skips this, it needs the network
+#  - that tag isn't older than the appVersion of mac-k8s's chart on its main branch, which Flux deploys: a chart can
+#    render configuration an older image refuses, e.g. chart 0.10.0's config.actions.kinds and allowed, which image
+#    0.8.0 rejected as unknown keys, so claude-orchestrator-0 crash-looped and the HelmRelease rolled back, #338.
+#  --offline skips the last two, they need the network
 # Needs yq, jq and curl.
 # Usage: bin/ci-orchestrator-image.sh [--offline] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml.
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." &>/dev/null && pwd)"
 DOCKER_HUB_TAGS="${DOCKER_HUB_TAGS:-https://hub.docker.com/v2/repositories/paulcarltondae/claude-orchestrator/tags}"
 CHART="./local-cluster/apps/claude-orchestrator/chart"
+CHART_YAML_URL="${CHART_YAML_URL:-https://raw.githubusercontent.com/pc-dae-gitops/mac-k8s/main/local-cluster/apps/claude-orchestrator/chart/Chart.yaml}"
 
 offline=false
 if [[ "${1:-}" == "--offline" ]]; then
@@ -83,6 +87,19 @@ if [[ "${offline}" == "false" ]]; then
                 "imageTag only once mac-k8s's CD has pushed it"
         fi
     done
+    app_version="$(curl -sf "${CHART_YAML_URL}" | yq -r '.appVersion // ""' || true)"
+    if ! [[ "${app_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        fail "couldn't read an x.y.z appVersion from mac-k8s's chart, ${CHART_YAML_URL}"
+    else
+        for tag in ${tags}; do
+            [[ "${tag}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            if [[ "$(printf '%s\n%s\n' "${tag}" "${app_version}" | sort -V | head -1)" != "${app_version}" ]]; then
+                fail "imageTag ${tag} is older than mac-k8s's chart's appVersion ${app_version}, which Flux deploys from" \
+                    "mac-k8s's main branch, and its configuration may not work with the older image, raise imageTag to" \
+                    "${app_version}"
+            fi
+        done
+    fi
 fi
 
 if [[ "${failures}" -gt 0 ]]; then

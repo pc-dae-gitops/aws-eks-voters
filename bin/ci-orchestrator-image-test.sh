@@ -2,10 +2,11 @@
 
 # Tests bin/ci-orchestrator-image.sh on sample apps.yaml files, offline: it passes when every claude-orchestrator
 # release pins the same x.y.z imageTag, and fails when the tags differ, a release has no imageTag, uses latest, or sets
-# image. It also checks the Docker Hub lookup against a local stand-in for hub.docker.com.
+# image. It also checks the Docker Hub lookup against a local stand-in for hub.docker.com, and the comparison with
+# mac-k8s's chart's appVersion against a local Chart.yaml.
 # Needs python3, yq, jq and curl.
 # Usage: bin/ci-orchestrator-image-test.sh
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -83,8 +84,19 @@ for _ in $(seq 50); do
     sleep 0.1
 done
 export DOCKER_HUB_TAGS="http://127.0.0.1:${port}/tags"
-expect pass "a tag published on Docker Hub" "${local_apps}" "${target_apps}"
+echo '{}' > "${hub}/tags/0.10.0"
+printf '%s\n' 'apiVersion: v2' 'name: claude-orchestrator' 'version: 0.7.0' 'appVersion: "0.7.0"' > "${hub}/Chart.yaml"
+export CHART_YAML_URL="http://127.0.0.1:${port}/Chart.yaml"
+expect pass "a tag published on Docker Hub, the chart's appVersion" "${local_apps}" "${target_apps}"
 expect fail "a tag not yet published on Docker Hub" "$(apps new1.yaml 0.8.0)" "$(apps new2.yaml 0.8.0)"
+expect pass "a tag newer than the chart's appVersion, 0.10.0 sorts after 0.7.0" "$(apps n1.yaml 0.10.0)" "$(apps n2.yaml 0.10.0)"
+sed -i 's/^appVersion: .*/appVersion: "0.10.0"/' "${hub}/Chart.yaml"
+expect fail "a tag older than the chart's appVersion, 0.7.0 before 0.10.0, #338" "${local_apps}" "${target_apps}"
+grep -q 'older than mac-k8s' "${work}/out" ||
+    { echo "FAIL: no message about the chart's appVersion" >&2; sed 's/^/    /' "${work}/out" >&2; failures=$((failures + 1)); }
+expect pass "--offline skips the chart's appVersion" --offline "${local_apps}" "${target_apps}"
+export CHART_YAML_URL="http://127.0.0.1:${port}/missing/Chart.yaml"
+expect fail "mac-k8s's chart can't be read" "$(apps n3.yaml 0.10.0)" "$(apps n4.yaml 0.10.0)"
 
 if [[ "${failures}" -gt 0 ]]; then
     echo "${failures} ci-orchestrator-image.sh test(s) failed" >&2
