@@ -129,8 +129,10 @@
 #  - Every monolithic pc-dae/observability mimir chart release, chart ./mimir/mimir with mode monolithic, keeps
 #    GOMEMLIMIT, monolithic.goMemLimitPercentage, the chart's default 85, 0 for none, at least
 #    OTEL_GATEWAY_ALERT_HEADROOM points below KubeContainerMemoryHigh's threshold, for the same reason: with the
-#    chart's 85% the kind cluster's Mimir's working set sat above the threshold, aws-eks-voters#281. When rendered, the
-#    mimir StatefulSet's GOMEMLIMIT is goMemLimitPercentage of its memory limit.
+#    chart's 85% the kind cluster's Mimir's working set sat above the threshold, aws-eks-voters#281. Its GOMEMLIMIT is
+#    also at least MIMIR_ALERT_HEADROOM_MIB below the threshold, of monolithic.resources.limits.memory, the chart's 2Gi
+#    by default, for the page cache its working set also holds, aws-eks-voters#368. When rendered, the mimir
+#    StatefulSet's GOMEMLIMIT is goMemLimitPercentage of its memory limit.
 #  - Every pc-dae/observability tempo chart release, chart ./tempo/tempo, keeps GOMEMLIMIT, goMemLimitPercentage, the
 #    chart's default 85, 0 for none, at least OTEL_GATEWAY_ALERT_HEADROOM points below KubeContainerMemoryHigh's
 #    threshold, as for Mimir. When rendered, the upstream chart's tempo StatefulSet's GOMEMLIMIT is goMemLimitPercentage
@@ -201,8 +203,13 @@ OTEL_GATEWAY_ALERT_HEADROOM=5
 # The storage class a kind cluster's monolithic Mimir's volume must use, mac-k8s's, on the node's own disk, whose files
 # support extended attributes, issue #290
 MIMIR_KIND_STORAGE_CLASS="local-node"
-# The observability mimir chart's default monolithic.goMemLimitPercentage
+# The observability mimir chart's default monolithic.goMemLimitPercentage and memory limit
 MIMIR_GOMEMLIMIT_DEFAULT=85
+MIMIR_MEMORY_LIMIT_DEFAULT="2Gi"
+# How far below KubeContainerMemoryHigh's threshold, in MiB, a monolithic Mimir's GOMEMLIMIT must be: its working set
+# is its Go memory, up to GOMEMLIMIT, and the page cache of the blocks, WAL and chunks it reads and writes, which was up
+# to about 450Mi on the kind cluster, so at 2Gi with GOMEMLIMIT 1228MiB, 206MiB below the threshold, it fired, #368
+MIMIR_ALERT_HEADROOM_MIB=512
 TEMPO_CHART="./tempo/tempo"
 # The observability tempo chart's default goMemLimitPercentage
 TEMPO_GOMEMLIMIT_DEFAULT=85
@@ -1023,11 +1030,13 @@ function otel_gateway_memory() {
 }
 
 # mimir_memory <apps.yaml>: the monolithic mimir chart releases whose GOMEMLIMIT, monolithic.goMemLimitPercentage,
-# isn't a whole number or is too close to KubeContainerMemoryHigh's threshold
+# isn't a whole number or is too close to KubeContainerMemoryHigh's threshold, as a percentage of the memory limit or
+# in MiB, for the page cache its working set holds besides its Go memory
 function mimir_memory() {
-    local apps="$1" release gomem max=$((OTEL_GATEWAY_ALERT_PERCENT - OTEL_GATEWAY_ALERT_HEADROOM))
+    local apps="$1" release gomem memory limit threshold gomem_mib
+    local max=$((OTEL_GATEWAY_ALERT_PERCENT - OTEL_GATEWAY_ALERT_HEADROOM))
     # shellcheck disable=SC2016 # $app is a yq variable
-    while IFS=$'\t' read -r release gomem; do
+    while IFS=$'\t' read -r release gomem memory; do
         [[ -n "${release}" ]] || continue
         if ! [[ "${gomem}" =~ ^[0-9]+$ ]]; then
             fail "${apps}: ${release}'s monolithic.goMemLimitPercentage ${gomem} isn't a whole number"
@@ -1036,11 +1045,26 @@ function mimir_memory() {
                 "${OTEL_GATEWAY_ALERT_HEADROOM} below KubeContainerMemoryHigh's ${OTEL_GATEWAY_ALERT_PERCENT}% of the" \
                 "memory limit, so the Go GC lets Mimir's heap sit above the alert's threshold, aws-eks-voters#281," \
                 "set it at or below ${max}, or 0"
+        elif ((gomem > 0)); then
+            limit="$(mebibytes "${memory}")"
+            if [[ -z "${limit}" ]]; then
+                fail "${apps}: ${release}'s monolithic.resources.limits.memory ${memory} isn't a quantity"
+                continue
+            fi
+            threshold=$((limit * OTEL_GATEWAY_ALERT_PERCENT / 100))
+            gomem_mib=$((limit * gomem / 100))
+            if ((threshold - gomem_mib < MIMIR_ALERT_HEADROOM_MIB)); then
+                fail "${apps}: ${release}'s GOMEMLIMIT, ${gomem}% of its ${memory} memory limit, ${gomem_mib}MiB, is" \
+                    "less than ${MIMIR_ALERT_HEADROOM_MIB}MiB below KubeContainerMemoryHigh's threshold," \
+                    "${threshold}MiB, and Mimir's working set holds its page cache as well as its Go memory, so it" \
+                    "fires the alert, aws-eks-voters#368, raise the limit or lower monolithic.goMemLimitPercentage"
+            fi
         fi
-    done < <(CHART="${MIMIR_CHART}" GOMEM="${MIMIR_GOMEMLIMIT_DEFAULT}" yq -r '
+    done < <(CHART="${MIMIR_CHART}" GOMEM="${MIMIR_GOMEMLIMIT_DEFAULT}" MEMORY="${MIMIR_MEMORY_LIMIT_DEFAULT}" yq -r '
         .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
         select((.chart // "") | sub("/$"; "") == strenv(CHART)) | select((.values.mode // "") == "monolithic") |
-        [$app.name + ", release " + .name, (.values.monolithic.goMemLimitPercentage // strenv(GOMEM) | tostring)] |
+        [$app.name + ", release " + .name, (.values.monolithic.goMemLimitPercentage // strenv(GOMEM) | tostring),
+            (.values.monolithic.resources.limits.memory // strenv(MEMORY) | tostring)] |
         @tsv' "${apps}")
 }
 
