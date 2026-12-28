@@ -31,7 +31,8 @@
 # monolithic mimir release whose chart renders the distributed Mimir, a HelmRelease of mimir-distributed, and no
 # StatefulSet mimir, as an observability main older than its mimir chart 0.2.0 does, a monolithic mimir release with
 # GOMEMLIMIT, monolithic.goMemLimitPercentage, the chart's 85% by default, less than 5 points below
-# KubeContainerMemoryHigh's 70% or not a number, or whose chart renders another GOMEMLIMIT, a kind cluster's monolithic
+# KubeContainerMemoryHigh's 70% or not a number, or less than 512MiB below it, of its memory limit, the chart's 2Gi by
+# default, or a memory limit that isn't a quantity, or whose chart renders another GOMEMLIMIT, a kind cluster's monolithic
 # mimir release without monolithic.storage.storageClass local-node or
 # persistentVolumeClaimRetentionPolicy.whenDeleted Delete, or whose chart renders another storage class or no retention
 # policy, a kind cluster's grafana release
@@ -629,8 +630,8 @@ MIMIR_MONOLITHIC='              mode: monolithic
               monolithic:
                 resources:
                   limits:
-                    memory: 2Gi
-                goMemLimitPercentage: 60
+                    memory: 3Gi
+                goMemLimitPercentage: 40
                 storage:
                   storageClass: local-node
                   persistentVolumeClaimRetentionPolicy:
@@ -653,6 +654,9 @@ expect fail "a monolithic mimir release with GOMEMLIMIT at the alert's threshold
 expect pass "a monolithic mimir release with GOMEMLIMIT 5 below the alert's threshold" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
+                resources:
+                  limits:
+                    memory: 10Gi
                 goMemLimitPercentage: 65
                 storage:
                   storageClass: local-node
@@ -666,6 +670,53 @@ expect pass "a monolithic mimir release without GOMEMLIMIT" "${ROOT_DIR}/bin/ci-
                   storageClass: local-node
                   persistentVolumeClaimRetentionPolicy:
                     whenDeleted: Delete' | cluster kind-mimir-no-gomem)"
+# Mimir's working set is its Go memory and its page cache, so at 2Gi with GOMEMLIMIT 60%, 206MiB below the threshold,
+# it fired KubeContainerMemoryHigh, aws-eks-voters#368
+expect fail "a monolithic mimir release with GOMEMLIMIT less than 512MiB below the alert's threshold" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                resources:
+                  limits:
+                    memory: 2Gi
+                goMemLimitPercentage: 60
+                storage:
+                  storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Delete' | cluster kind-mimir-gomem-cache)"
+if ! grep -q "mimir, release mimir's GOMEMLIMIT, 60% of its 2Gi memory limit, 1228MiB, is less than 512MiB below" \
+    "${work}/output"; then
+    echo "FAIL: a monolithic mimir release with GOMEMLIMIT less than 512MiB below the alert's threshold: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# The chart's 2Gi limit when the release doesn't set one
+expect fail "a monolithic mimir release with GOMEMLIMIT 60% of the chart's default limit" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 60
+                storage:
+                  storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Delete' | cluster kind-mimir-gomem-default-limit)"
+expect pass "a monolithic mimir release with GOMEMLIMIT 40% of the chart's default limit" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 40
+                storage:
+                  storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Delete' | cluster kind-mimir-gomem-40)"
+expect fail "a monolithic mimir release with a memory limit that isn't a quantity" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                resources:
+                  limits:
+                    memory: lots
+                goMemLimitPercentage: 40
+                storage:
+                  storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Delete' | cluster kind-mimir-bad-limit)"
 expect fail "a monolithic mimir release with a GOMEMLIMIT percentage that isn't a number" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
@@ -712,7 +763,7 @@ expect fail "a kind cluster's monolithic mimir release on standard" "${ROOT_DIR}
 expect pass "a monolithic mimir release on the default storage class on a cluster that isn't kind" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
-                goMemLimitPercentage: 60' | cluster eks-mimir-monolithic "" false)"
+                goMemLimitPercentage: 40' | cluster eks-mimir-monolithic "" false)"
 expect fail "a kind cluster's distributed mimir release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(obs_app mimir ./mimir/mimir '              mode: distributed' | cluster kind-mimir-distributed)"
 expect fail "a kind cluster's mimir release without mode, the chart's default is distributed" \
@@ -838,11 +889,11 @@ if ! grep -q "the mimir StatefulSet's persistentVolumeClaimRetentionPolicy is {}
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi
-# A chart that renders a GOMEMLIMIT other than monolithic.goMemLimitPercentage of the memory limit, 60% of 2Gi
+# A chart that renders a GOMEMLIMIT other than monolithic.goMemLimitPercentage of the memory limit, 40% of 3Gi
 printf '              gomemlimit: 1740MiB\n' >> "${work}/mimir-render/apps/inputs/apps.yaml"
 expect fail "a monolithic mimir release whose chart renders another GOMEMLIMIT" \
     env SOURCE_REPOS_DIR="${work}/mimir-new" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/mimir-render/apps/inputs/apps.yaml"
-if ! grep -q "Mimir's GOMEMLIMIT 1740MiB isn't monolithic.goMemLimitPercentage 60% of its memory limit 2Gi, 1228MiB" \
+if ! grep -q "Mimir's GOMEMLIMIT 1740MiB isn't monolithic.goMemLimitPercentage 40% of its memory limit 3Gi, 1228MiB" \
     "${work}/output"; then
     echo "FAIL: a monolithic mimir release whose chart renders another GOMEMLIMIT: not reported" >&2
     sed 's/^/    /' "${work}/output" >&2

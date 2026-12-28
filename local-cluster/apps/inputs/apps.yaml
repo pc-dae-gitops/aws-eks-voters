@@ -262,14 +262,18 @@ spec:
                 # 260k series in its ingester, and its working set sat at about 1.0Gi to 1.3Gi, as the Go GC lets the
                 # heap grow to GOMEMLIMIT, above Grafana's KubeContainerMemoryHigh threshold, 70% of the limit,
                 # aws-eks-voters#281. 2Gi with GOMEMLIMIT at 60%, about 1228MiB, keeps that heap below GOMEMLIMIT and
-                # GOMEMLIMIT 10 points below the alert's 1434Mi. The request is what it uses most of the time
+                # GOMEMLIMIT 10 points below the alert's 1434Mi. But its working set also holds the page cache of its
+                # blocks, WAL and chunks, up to about 450Mi, so at 2Gi it reached 1600Mi with RSS about 1150Mi and the
+                # alert fired again, aws-eks-voters#368. 3Gi with GOMEMLIMIT at 40%, still about 1228MiB, leaves 922MiB
+                # below the alert's 2150Mi, bin/ci-apps.sh checks at least 512MiB. The request is what it uses most of
+                # the time, the limit isn't reserved on the node
                 resources:
                   requests:
                     cpu: 50m
                     memory: 1Gi
                   limits:
-                    memory: 2Gi
-                goMemLimitPercentage: 60
+                    memory: 3Gi
+                goMemLimitPercentage: 40
                 # local-node, mac-k8s's kind storage class on the node's own disk in the Docker VM, not standard on the
                 # Mac's $KIND_DATA_DIR/storage: Mimir's filesystem bucket stores a checksum in each file's
                 # user.thanos.objstore.sha256sum extended attribute, which Docker Desktop's file sharing doesn't
