@@ -1011,6 +1011,12 @@ spec:
                 # log with kubectl logs -n claude-orchestrator claude-orchestrator-0
                 dryRun: false
                 runnerPrefix: aws
+                # How long the server waits for the workflow runs on an approved commit before giving up on the merge.
+                # The chart's default, 60, gave up on #299 and #301 while their Claude reviewer runs were only queued
+                # for a runner, so a human had to merge them, issue #320. 240 rides out a busy node until
+                # pc-dae-gitops/mac-k8s#165 keeps waiting for queued runs. Set it the same in both clusters,
+                # bin/ci-orchestrator-merge.sh checks it
+                mergeWaitMinutes: 240
                 # The server, not the agent's merge job, merges each repository's approved pull requests: their
                 # claude.yaml passes merge-on-approval: false. Set merge the same in both clusters,
                 # bin/ci-orchestrator-merge.sh checks it

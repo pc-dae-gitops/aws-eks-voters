@@ -3,10 +3,11 @@
 # Tests bin/ci-orchestrator-merge.sh offline, with sample apps.yaml files and claude.yaml files served from a local
 # stand-in for raw.githubusercontent.com: it passes when a repository with merge: true passes merge-on-approval: false,
 # and fails when it doesn't, when merge differs between the clusters, when the server is in dry run, when this
-# repository turns the merge job off without merge: true, and when another repository's claude.yaml can't be read.
+# repository turns the merge job off without merge: true, when another repository's claude.yaml can't be read, and
+# when config.mergeWaitMinutes is below 60, not a whole number, or differs between the clusters.
 # Needs python3, yq and curl.
 # Usage: bin/ci-orchestrator-merge-test.sh
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -43,6 +44,7 @@ for _ in $(seq 50); do
 done
 
 # apps <name> <dryRun> <repositories YAML, one "- repo: ..." entry per line, with ", merge: true" where set>
+#   MERGE_WAIT, when set, is its config.mergeWaitMinutes
 function apps() {
     {
         cat <<APPS
@@ -63,6 +65,7 @@ spec:
               config:
 APPS
         if [[ "$2" != "unset" ]]; then echo "                dryRun: $2"; fi
+        if [[ -n "${MERGE_WAIT:-}" ]]; then echo "                mergeWaitMinutes: ${MERGE_WAIT}"; fi
         echo "                repositories:"
         while IFS= read -r line; do echo "                  ${line}"; done <<<"$3"
     } > "${work}/$1.yaml"
@@ -115,6 +118,16 @@ expect fail "this repository's merge job off, and no orchestrator lists it" fals
 expect fail "another repository's claude.yaml can't be read" "" "$(apps a false "- {repo: example/missing, namespace: m}")"
 # Another repository that has switched its merge job off first only warns, its pull requests wait for merge: true
 expect pass "another repository's merge job off before merge: true" "" "$(apps a false "- {repo: example/off, namespace: o}")"
+
+# config.mergeWaitMinutes, issue #320
+expect pass "mergeWaitMinutes 240 in both clusters" false "$(MERGE_WAIT=240 apps a false "- ${self_merge}")" \
+    "$(MERGE_WAIT=240 apps b false "- ${self_merge}")"
+expect pass "mergeWaitMinutes 60 in one cluster, unset, the chart's 60, in the other" false \
+    "$(MERGE_WAIT=60 apps a false "- ${self_merge}")" "$(apps b false "- ${self_merge}")"
+expect fail "mergeWaitMinutes differs between the clusters" false "$(MERGE_WAIT=240 apps a false "- ${self_merge}")" \
+    "$(apps b false "- ${self_merge}")"
+expect fail "mergeWaitMinutes below 60" false "$(MERGE_WAIT=30 apps a false "- ${self_merge}")"
+expect fail "mergeWaitMinutes not a whole number" false "$(MERGE_WAIT='"4h"' apps a false "- ${self_merge}")"
 
 if [[ "${failures}" -gt 0 ]]; then
     echo "${failures} test(s) failed" >&2
