@@ -3,10 +3,11 @@
 # Tests bin/ci-orchestrator-image.sh on sample apps.yaml files, offline: it passes when every claude-orchestrator
 # release pins the same x.y.z imageTag, and fails when the tags differ, a release has no imageTag, uses latest, or sets
 # image. It also checks the Docker Hub lookup against a local stand-in for hub.docker.com, and the comparison with
-# mac-k8s's chart's appVersion against a local Chart.yaml.
-# Needs python3, yq, jq and curl.
+# mac-k8s's chart's appVersion against a local Chart.yaml, and that with --base a tag behind it fails only when the
+# change alters the pin, and otherwise warns and passes, #363.
+# Needs python3, yq, jq, curl and git.
 # Usage: bin/ci-orchestrator-image-test.sh
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
@@ -95,6 +96,59 @@ expect fail "a tag older than the chart's appVersion, 0.7.0 before 0.10.0, #338"
 grep -q 'older than mac-k8s' "${work}/out" ||
     { echo "FAIL: no message about the chart's appVersion" >&2; sed 's/^/    /' "${work}/out" >&2; failures=$((failures + 1)); }
 expect pass "--offline skips the chart's appVersion" --offline "${local_apps}" "${target_apps}"
+
+# --base: a git repository whose base commit pins 0.7.0, behind the chart's appVersion, 0.10.0
+repo="${work}/repo"
+mkdir -p "${repo}/local" "${repo}/target"
+git -C "${repo}" init -q
+git -C "${repo}" config user.email ci@example.com
+git -C "${repo}" config user.name ci
+cp "${local_apps}" "${repo}/local/apps.yaml"
+cp "${target_apps}" "${repo}/target/apps.yaml"
+echo docs > "${repo}/README.md"
+git -C "${repo}" add -A
+git -C "${repo}" commit -qm base
+base_commit="$(git -C "${repo}" rev-parse HEAD)"
+echo more >> "${repo}/README.md"
+git -C "${repo}" commit -qam docs
+expect pass "--base, a tag behind the chart's appVersion the change doesn't alter warns" --base "${base_commit}" \
+    "${repo}/local/apps.yaml" "${repo}/target/apps.yaml"
+grep -q '^::warning .*older than mac-k8s' "${work}/out" ||
+    { echo "FAIL: no ::warning:: about the chart's appVersion" >&2; sed 's/^/    /' "${work}/out" >&2; failures=$((failures + 1)); }
+expect fail "without --base, a tag behind the chart's appVersion fails" \
+    "${repo}/local/apps.yaml" "${repo}/target/apps.yaml"
+expect fail "--base that isn't a commit counts as a change" --base 0000000000000000000000000000000000000000 \
+    "${repo}/local/apps.yaml" "${repo}/target/apps.yaml"
+expect fail "--base without the apps.yaml counts as a change" --base "${base_commit}" \
+    "${repo}/local/apps.yaml" "${repo}/target/apps.yaml" "$(apps outside.yaml 0.7.0)"
+# A change raising the pin to the appVersion, 0.7.0 to 0.10.0, passes, and one lowering it behind again fails
+apps n5.yaml 0.10.0 > /dev/null
+cp "${work}/n5.yaml" "${repo}/local/apps.yaml"
+cp "${work}/n5.yaml" "${repo}/target/apps.yaml"
+git -C "${repo}" commit -qam raise
+raised_commit="$(git -C "${repo}" rev-parse HEAD)"
+expect pass "--base, a change raising the pin to the chart's appVersion" --base "${base_commit}" \
+    "${repo}/local/apps.yaml" "${repo}/target/apps.yaml"
+cp "${local_apps}" "${repo}/local/apps.yaml"
+cp "${target_apps}" "${repo}/target/apps.yaml"
+git -C "${repo}" commit -qam lower
+expect fail "--base, a change setting the pin behind the chart's appVersion" --base "${raised_commit}" \
+    "${repo}/local/apps.yaml" "${repo}/target/apps.yaml"
+grep -q 'FAIL: imageTag 0.7.0 is older than mac-k8s' "${work}/out" ||
+    { echo "FAIL: no failure about the chart's appVersion" >&2; sed 's/^/    /' "${work}/out" >&2; failures=$((failures + 1)); }
+# The other checks stay strict with --base: an unpublished tag the change doesn't alter still fails
+apps u.yaml 0.9.0 > /dev/null
+cp "${work}/u.yaml" "${repo}/local/apps.yaml"
+cp "${work}/u.yaml" "${repo}/target/apps.yaml"
+git -C "${repo}" commit -qam unpublished
+unpublished_commit="$(git -C "${repo}" rev-parse HEAD)"
+echo more >> "${repo}/README.md"
+git -C "${repo}" commit -qam docs2
+expect fail "--base, an unpublished tag the change doesn't alter" --base "${unpublished_commit}" \
+    "${repo}/local/apps.yaml" "${repo}/target/apps.yaml"
+grep -q "isn't published on Docker Hub" "${work}/out" ||
+    { echo "FAIL: no failure about Docker Hub" >&2; sed 's/^/    /' "${work}/out" >&2; failures=$((failures + 1)); }
+
 export CHART_YAML_URL="http://127.0.0.1:${port}/missing/Chart.yaml"
 expect fail "mac-k8s's chart can't be read" "$(apps n3.yaml 0.10.0)" "$(apps n4.yaml 0.10.0)"
 
