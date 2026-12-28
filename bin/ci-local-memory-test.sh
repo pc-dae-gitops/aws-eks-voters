@@ -4,10 +4,11 @@
 # Deployments' replicas, DaemonSets once, VMSingles, the runner scale sets' listeners, the Kustomize app's workloads and
 # LOCAL_CORE_MEMORY as the pods that always run, and a runner pod's native sidecars, e.g. BuildKit, in its request. It
 # passes when they and one runner of each kind fit in LOCAL_DOCKER_MEMORY less the kind configuration's systemReserved
-# and evictionHard memory, and fails when they don't, or a runner pod doesn't limit its memory.
+# and evictionHard memory, and fails when they don't, a runner pod doesn't limit its memory, or a CD runner pod
+# requests more than the smallest Claude agent runner pod.
 # Needs python3, kubectl and yq.
 # Usage: bin/ci-local-memory-test.sh
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -44,7 +45,7 @@ $(if [[ -n "${5:-}" ]]; then printf '%s\n' '        - name: buildkit' '         
           resources: {requests: {memory: 1Gi}$(if [[ -n "$4" ]]; then echo ", limits: {memory: $4}"; fi)}
 YAML
 }
-runner_set claude claude-example 3 4Gi
+runner_set claude claude-example 3 4Gi 2Gi
 runner_set cd cd-example 1 2Gi 2Gi
 runner_set ci example-runners 3 4Gi
 
@@ -176,12 +177,23 @@ function expect() {
 }
 
 # Always run: 3 listeners 0.19Gi, grafana 2 x 0.5Gi, the DaemonSet once 0.12Gi, the VMSingle 1Gi, the Kustomize app's
-# db 0.25Gi and LOCAL_CORE_MEMORY 1Gi, 3.56Gi. One of each runner: claude 1Gi, cd 1Gi and BuildKit 2Gi, ci 1Gi, 5Gi
+# db 0.25Gi and LOCAL_CORE_MEMORY 1Gi, 3.56Gi. One of each runner: claude 1Gi and BuildKit 2Gi, cd 1Gi and BuildKit
+# 2Gi, ci 1Gi, 7Gi
 expect pass "they fit in 16Gi less 3Gi" 16Gi \
-    "Node allocatable memory: 13.00Gi" "3.56Gi    " "request 8.56Gi of 13.00Gi" "memory checks passed" \
+    "Node allocatable memory: 13.00Gi" "3.56Gi    " "request 10.56Gi of 13.00Gi" "memory checks passed" \
     "3.00Gi    6.00Gi  up to 1 x cd: AutoscalingRunnerSet cd-example runner" \
+    "The smallest Claude agent runner pod requests 3.00Gi" \
     "1 x app: StatefulSet db" "2 x obs: Deployment grafana" "grafana containers sidecar request no memory"
-expect fail "they don't fit in 11Gi less 3Gi" 11Gi "request 8.56Gi, more than the node's 8.00Gi"
+expect fail "they don't fit in 13Gi less 3Gi" 13Gi "request 10.56Gi, more than the node's 10.00Gi"
+# A CD runner pod bigger than the smallest agent runner pod waits behind agent pods, issue #328. A scale set with
+# maxRunners 0 starts no pods, so it doesn't count
+runner_set claude-off claude-off 0 4Gi
+expect pass "a CD runner pod as big as the smallest agent runner pod" 16Gi "memory checks passed"
+runner_set claude claude-example 3 4Gi 1536Mi
+expect fail "a CD runner pod bigger than the smallest agent runner pod" 16Gi \
+    "AutoscalingRunnerSet cd-example runner requests 3.00Gi, more than the smallest Claude agent runner pod, claude: AutoscalingRunnerSet claude-example runner, 2.50Gi"
+rm -rf "${work}/rendered/claude-off"
+runner_set claude claude-example 3 4Gi 2Gi
 runner_set ci example-runners 3 ""
 expect fail "a runner pod with no memory limit" 16Gi "AutoscalingRunnerSet example-runners's runner pod's containers runner don't limit memory"
 

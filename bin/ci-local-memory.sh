@@ -14,6 +14,10 @@
 #    biggest of each kind's requests, don't fit in the node's allocatable memory, so a job of each kind can always start
 #  - a runner scale set's runner pod requests no memory, or doesn't limit it, so the scheduler can't keep it from
 #    filling the node
+#  - a CD runner pod, cd-*, requests more memory than the smallest Claude agent runner pod, claude-*. The CD pods'
+#    priority class has preemptionPolicy: Never, and the scheduler starts a smaller, lower priority pod that fits
+#    while a bigger one waits, so on a full node a bigger CD pod waited behind the agent pods, which took the memory
+#    each finished agent run freed, issue #328. No bigger than an agent pod, it fits in what one frees, and goes first
 # It prints each pod's memory requests and limits, the runners' at maxRunners, and warns about containers of the pods
 # that always run with no memory request, e.g. the upstream charts' sidecars.
 # Needs helm, yq, jq, python3, kubectl and git, see bin/ci-apps.sh. Kustomize apps' sources are cloned, or read from
@@ -21,7 +25,7 @@
 # CI_APPS_WORK_DIR of the apps.yaml already rendered, and the check doesn't render it again.
 # Usage: bin/ci-local-memory.sh [<apps.yaml> [<kind.yaml>]]
 #   Default: local-cluster/apps/inputs/apps.yaml and resources/kind.yaml.
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
@@ -210,6 +214,19 @@ if needed > allocatable:
     failures.append(f"the pods that always run, {gi(total_request)}, and one runner of each kind, "
                     + ", ".join(f"{name} {gi(request)}" for request, name in one_of_each.values())
                     + f", request {gi(needed)}, more than the node's {gi(allocatable)}")
+
+cd_pods = [(request, name) for name, runner_kind, max_runners, request, _ in runners
+           if runner_kind == "cd" and max_runners]
+claude_pods = [(request, name) for name, runner_kind, max_runners, request, _ in runners
+               if runner_kind == "claude" and max_runners]
+if cd_pods and claude_pods:
+    smallest, smallest_name = min(claude_pods)
+    print(f"The smallest Claude agent runner pod requests {gi(smallest)}, {smallest_name}")
+    for request, name in cd_pods:
+        if request > smallest:
+            failures.append(f"{name} requests {gi(request)}, more than the smallest Claude agent runner pod, "
+                            f"{smallest_name}, {gi(smallest)}, so it can wait behind agent pods on a full node, "
+                            "issue #328")
 
 for warning in warnings:
     print(f"WARNING: {warning}")
