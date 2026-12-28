@@ -31,8 +31,12 @@ spec:
         config:
           votersRegistry: docker.io/paulcarltondae
           # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
-          # voters-api/pom.xml, or its --tag
-          votersImageTag: "1.1.0"
+          # voters-api/pom.xml, or its --tag. 1.2.0 or later for tracing
+          votersImageTag: "1.2.0"
+          # Tracing, as on the kind cluster, see the comments on its voters app: the apps send their OpenTelemetry
+          # traces to the otel app's gateway, which sends them to the tempo app, and Grafana shows them. A string, the
+          # apps read it from the voters-config ConfigMap. New Relic APM, votersNewRelic, stays off
+          votersTracing: "true"
         secrets:
           voters-db:
             PGPASSWORD: ${VOTERS_PGPASSWORD}
@@ -51,8 +55,8 @@ spec:
           sourceBranch: main
           sourceSecret: observability-git-token
         config:
-          # Only to Loki and Mimir, there is no VictoriaMetrics on this cluster, the gateway's victoriametrics target
-          # is off below
+          # Only to Loki, Mimir and Tempo, there is no VictoriaMetrics on this cluster, the gateway's victoriametrics
+          # target is off below
           otelNewRelic: "false"
           # The node and cluster collectors' victoriametrics target sends their Prometheus format metrics to the
           # gateway, which writes them to Mimir, not to VictoriaMetrics, see the gateway chart's targets.mimir
@@ -151,6 +155,11 @@ spec:
                 loki:
                   endpoint: http://loki-gateway.loki.svc/otlp  # The loki chart's distributed mode gateway
                   enabled: ${otelLoki:=false}
+                # The traces applications, the voters apps, send the gateway, on the gateway-collector Service's ports
+                # 4317 and 4318, to the tempo app's Tempo, the traces/tempo pipeline, the chart's default endpoint,
+                # http://tempo.tempo.svc:4318. Not to New Relic, targets.newrelic.traces stays off
+                tempo:
+                  enabled: true
               # The synthetic prober's endpoint, it probes the gateway through this ingress, see the synthetic-prober app
               canary: true
               canaryIngress:
@@ -280,6 +289,33 @@ spec:
                         hosts:
                           - mimir.${dnsSuffix}
 
+      # A single binary Tempo, the traces store, tempo.tempo.svc, with its blocks on a 10Gi EBS volume and 72h retention,
+      # the observability repository's tempo chart's defaults, see its tempo/README.md. The chart has no distributed
+      # mode with object storage yet, a single binary suits the voters apps' traces. The chart renders a Flux
+      # HelmRepository and HelmRelease, tempo-upstream, for grafana-community's tempo chart. The metrics generator, for
+      # Grafana's service map, is off, the chart's default
+      - name: tempo
+        namespace: tempo
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+          sourceSecret: observability-git-token
+        secrets:
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+        releases:
+          - name: tempo
+            chart: ./tempo/tempo
+            timeout: 10m  # Longer than upstream.tempo.timeout, as this release waits for tempo-upstream
+            values:
+              # GOMEMLIMIT below Grafana's KubeContainerMemoryHigh threshold, see the kind cluster's tempo app
+              goMemLimitPercentage: 60
+              storage:
+                storageClass: ${storageClass}
+
       - name: grafana
         namespace: grafana
         source:
@@ -367,6 +403,10 @@ spec:
                   enabled: true
                 loki:
                   url: http://loki-gateway.loki.svc
+                # uid tempo, http://tempo.tempo.svc:3200, the chart's default, which links each span to its pod's logs
+                # in Loki. No service map, the tempo app's metricsGenerator is off
+                tempo:
+                  enabled: true
               grafana:
                 admin:
                   existingSecret: grafana-admin
