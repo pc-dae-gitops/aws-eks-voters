@@ -1044,7 +1044,7 @@ spec:
               # here, issue #296, and raise it, the same in both clusters' apps, only once
               # docker buildx imagetools inspect paulcarltondae/claude-orchestrator:<version> succeeds.
               # bin/ci-orchestrator-image.sh checks it
-              imageTag: "0.12.0"
+              imageTag: "0.13.0"
               storageClass: ${storageClass}
               config:
                 # Off, so the server nudges, reruns and, for the repositories with merge: true, merges, issue #167. Read its
