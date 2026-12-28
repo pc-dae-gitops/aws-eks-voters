@@ -187,15 +187,13 @@ expect pass "they fit in 16Gi less 3Gi" 16Gi \
 expect fail "they don't fit in 13Gi less 3Gi" 13Gi "request 10.56Gi, more than the node's 10.00Gi"
 # A CD runner pod bigger than the smallest agent runner pod waits behind agent pods, issue #328. A scale set with
 # maxRunners 0 starts no pods, so it doesn't count
-mkdir -p "${work}/saved"
-cp -r "${work}/rendered/claude" "${work}/saved/"
 runner_set claude-off claude-off 0 4Gi
 expect pass "a CD runner pod as big as the smallest agent runner pod" 16Gi "memory checks passed"
 runner_set claude claude-example 3 4Gi 1536Mi
 expect fail "a CD runner pod bigger than the smallest agent runner pod" 16Gi \
     "AutoscalingRunnerSet cd-example runner requests 3.00Gi, more than the smallest Claude agent runner pod, claude: AutoscalingRunnerSet claude-example runner, 2.50Gi"
-rm -rf "${work}/rendered/claude" "${work}/rendered/claude-off"
-cp -r "${work}/saved/claude" "${work}/rendered/"
+rm -rf "${work}/rendered/claude-off"
+runner_set claude claude-example 3 4Gi 2Gi
 runner_set ci example-runners 3 ""
 expect fail "a runner pod with no memory limit" 16Gi "AutoscalingRunnerSet example-runners's runner pod's containers runner don't limit memory"
 
