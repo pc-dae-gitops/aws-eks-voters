@@ -106,7 +106,11 @@
 #    monolithic.storage.storageClass to MIMIR_KIND_STORAGE_CLASS, local-node, mac-k8s's kind storage class on the
 #    node's own disk: Mimir's filesystem bucket stores a checksum in each file's user.* extended attribute, which the
 #    Mac's file sharing under standard and hostpath doesn't support, so no block was ever shipped, issue #290. When
-#    rendered, the mimir StatefulSet's data volume claim has the release's storageClass.
+#    rendered, the mimir StatefulSet's data volume claim has the release's storageClass. Every monolithic one also sets
+#    monolithic.storage.persistentVolumeClaimRetentionPolicy.whenDeleted: Delete, so deleting the StatefulSet with the
+#    orchestrator's cluster-action, which refuses PVCs, deletes its volume too, e.g. to move it to another storage
+#    class, which a claim template can't change, issue #290. When rendered, the StatefulSet has the release's
+#    persistentVolumeClaimRetentionPolicy, which needs the observability mimir chart 0.3.0 or later.
 #  - On a kind cluster, every pc-dae/observability grafana chart release, chart ./grafana/grafana, sets
 #    grafana.persistence.enabled true: without it Grafana's database, which holds its alert state, is on an emptyDir,
 #    so each restart of the Grafana pod forgets the alerts that were firing, never sends their resolved notifications,
@@ -833,6 +837,17 @@ function mimir_kind() {
     # shellcheck disable=SC2016 # $app is a yq variable
     while read -r release; do
         [[ -n "${release}" ]] || continue
+        fail "${apps}: ${release} doesn't set monolithic.storage.persistentVolumeClaimRetentionPolicy.whenDeleted:" \
+            "Delete, so the orchestrator, which can delete the StatefulSet but not a PVC, can't replace its volume," \
+            "issue #290"
+    done < <(CHART="${MIMIR_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART) and (.values.mode // "") == "monolithic" and
+            (.values.monolithic.storage.persistentVolumeClaimRetentionPolicy.whenDeleted // "") != "Delete") |
+        $app.name + ", release " + .name' "${apps}")
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while read -r release; do
+        [[ -n "${release}" ]] || continue
         fail "${apps}: ${release} is VictoriaMetrics, a kind cluster's metrics store is the mimir app's monolithic Mimir"
     done < <(yq -r '.spec.defaultValues.apps // [] | .[] | select(.name == "victoria-metrics") | .name' "${apps}"
         CHART="${VICTORIA_METRICS_CHART}" yq -r '.spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] |
@@ -1013,6 +1028,22 @@ function mimir_rendered_storage() {
     [[ "${got}" == "${want}" ]] ||
         fail "$3: Mimir's data volume claim's storage class is ${got:-the default}, not monolithic.storage.storageClass" \
             "${want}"
+}
+
+# mimir_rendered_retention <values.yaml> <rendered mimir chart> <description>: in monolithic mode, with
+# monolithic.storage.persistentVolumeClaimRetentionPolicy set, the mimir StatefulSet has it, which an observability
+# mimir chart older than 0.3.0 ignores
+function mimir_rendered_retention() {
+    local want got
+    [[ "$(yq -r '.mode // ""' "$1")" == "monolithic" ]] || return 0
+    want="$(yq -o json -I 0 '.monolithic.storage.persistentVolumeClaimRetentionPolicy // {} | sort_keys(.)' "$1")"
+    [[ "${want}" != "{}" ]] || return 0
+    got="$(yq ea -o json -I 0 'select(.kind == "StatefulSet" and .metadata.name == "mimir") |
+        .spec.persistentVolumeClaimRetentionPolicy // {} | sort_keys(.)' "$2")"
+    [[ "${got}" == "${want}" ]] ||
+        fail "$3: the mimir StatefulSet's persistentVolumeClaimRetentionPolicy is ${got:-none}, not" \
+            "monolithic.storage.persistentVolumeClaimRetentionPolicy ${want}, the observability mimir chart 0.3.0 or" \
+            "later renders it"
 }
 
 # mimir_rendered_memory <values.yaml> <rendered mimir chart> <description>: in monolithic mode, the mimir
@@ -1418,6 +1449,7 @@ function source_release() {
         mimir_rendered_monolithic "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
         mimir_rendered_memory "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
         mimir_rendered_storage "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
+        mimir_rendered_retention "${dir}/values.yaml" "${dir}/chart.yaml" "${apps}: ${app}, release ${name}"
     fi
 
     # The upstream charts the release's HelmReleases install, rendered with their values as Flux would. The resources
