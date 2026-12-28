@@ -131,6 +131,17 @@
 #    OTEL_GATEWAY_ALERT_HEADROOM points below KubeContainerMemoryHigh's threshold, for the same reason: with the
 #    chart's 85% the kind cluster's Mimir's working set sat above the threshold, aws-eks-voters#281. When rendered, the
 #    mimir StatefulSet's GOMEMLIMIT is goMemLimitPercentage of its memory limit.
+#  - Every pc-dae/observability tempo chart release, chart ./tempo/tempo, keeps GOMEMLIMIT, goMemLimitPercentage, the
+#    chart's default 85, 0 for none, at least OTEL_GATEWAY_ALERT_HEADROOM points below KubeContainerMemoryHigh's
+#    threshold, as for Mimir. When rendered, the upstream chart's tempo StatefulSet's GOMEMLIMIT is goMemLimitPercentage
+#    of its memory limit.
+#  - A pc-dae-voters/voters app's config.votersTracing is the string "true" or "false", the voters manifests read it
+#    from the voters-config ConfigMap, and with "true" its traces have somewhere to go, issue #321: its
+#    votersOtelEndpoint, by default http://gateway-collector.otel.svc:4318, is in the namespace of an app with an otel
+#    gateway chart release, an app has a tempo chart release, every otel gateway chart release sets
+#    targets.tempo.enabled true and every grafana chart release datasources.tempo.enabled true, and their
+#    targets.tempo.endpoint and datasources.tempo.url, by default the tempo Service in tempo, are in a tempo app's
+#    namespace.
 #  - Every otel gateway chart release that turns on the pprof extension, pprof.enabled, keeps its endpoint on the
 #    loopback interface, localhost or 127.0.0.1 with a port, the chart's default localhost:1777: its profiles aren't
 #    authenticated, aws-eks-voters#235. When rendered, the gateway-collector ConfigMap's pprof extension has that
@@ -156,7 +167,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.24
+# Version: 1.25
 
 set -euo pipefail
 
@@ -192,6 +203,14 @@ OTEL_GATEWAY_ALERT_HEADROOM=5
 MIMIR_KIND_STORAGE_CLASS="local-node"
 # The observability mimir chart's default monolithic.goMemLimitPercentage
 MIMIR_GOMEMLIMIT_DEFAULT=85
+TEMPO_CHART="./tempo/tempo"
+# The observability tempo chart's default goMemLimitPercentage
+TEMPO_GOMEMLIMIT_DEFAULT=85
+# The defaults of the voters manifests' votersOtelEndpoint, the otel gateway chart's targets.tempo.endpoint and the
+# grafana chart's datasources.tempo.url
+VOTERS_OTEL_ENDPOINT_DEFAULT="http://gateway-collector.otel.svc:4318"
+OTEL_GATEWAY_TEMPO_ENDPOINT_DEFAULT="http://tempo.tempo.svc:4318"
+GRAFANA_TEMPO_URL_DEFAULT="http://tempo.tempo.svc:3200"
 LOKI_COMPONENTS=(ingester distributor querier queryFrontend queryScheduler indexGateway compactor patternIngester
     gateway)
 # Minimum requests, <component>:<millicores>:<Mi>, for a distributed Loki's components on a cluster that isn't kind
@@ -1025,6 +1044,123 @@ function mimir_memory() {
         @tsv' "${apps}")
 }
 
+# tempo_memory <apps.yaml>: the tempo chart releases whose GOMEMLIMIT, goMemLimitPercentage, isn't a whole number or
+# is too close to KubeContainerMemoryHigh's threshold, as for Mimir
+function tempo_memory() {
+    local apps="$1" release gomem max=$((OTEL_GATEWAY_ALERT_PERCENT - OTEL_GATEWAY_ALERT_HEADROOM))
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release gomem; do
+        [[ -n "${release}" ]] || continue
+        if ! [[ "${gomem}" =~ ^[0-9]+$ ]]; then
+            fail "${apps}: ${release}'s goMemLimitPercentage ${gomem} isn't a whole number"
+        elif ((gomem > max)); then
+            fail "${apps}: ${release}'s goMemLimitPercentage ${gomem} is above ${max}, less than" \
+                "${OTEL_GATEWAY_ALERT_HEADROOM} below KubeContainerMemoryHigh's ${OTEL_GATEWAY_ALERT_PERCENT}% of the" \
+                "memory limit, so the Go GC lets Tempo's heap sit above the alert's threshold, as Mimir's did," \
+                "aws-eks-voters#281, set it at or below ${max}, or 0"
+        fi
+    done < <(CHART="${TEMPO_CHART}" GOMEM="${TEMPO_GOMEMLIMIT_DEFAULT}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select((.chart // "") | sub("/$"; "") == strenv(CHART)) |
+        [$app.name + ", release " + .name, (.values.goMemLimitPercentage // strenv(GOMEM) | tostring)] | @tsv' "${apps}")
+}
+
+# url_namespace <URL>: the namespace of an in-cluster service's URL, http://<service>.<namespace>.svc..., empty for
+# any other URL
+function url_namespace() {
+    if [[ "$1" =~ ^https?://[a-z0-9-]+\.([a-z0-9-]+)\.svc([.:/]|$) ]]; then
+        echo "${BASH_REMATCH[1]}"
+    fi
+}
+
+# tracing <apps.yaml>: a pc-dae-voters/voters app's config.votersTracing is a string, which the voters manifests read
+# from the voters-config ConfigMap, "true" or "false", and with "true" the traces have somewhere to go: the app's
+# votersOtelEndpoint, by default the gateway-collector Service in otel, is in the namespace of an app with an otel
+# gateway chart release, every otel gateway release sends traces to Tempo, targets.tempo.enabled, at a tempo chart
+# release's namespace, and every grafana chart release has the Tempo data source, datasources.tempo.enabled, at the
+# same, issue #321
+function tracing() {
+    local apps="$1" app tag value endpoint namespace release enabled url tempo_namespaces gateway_namespaces
+    tempo_namespaces=" $(CHART="${TEMPO_CHART}" yq -r '[.spec.defaultValues.apps // [] | .[] |
+        select([(.releases // [])[] | select((.chart // "") | sub("/$"; "") == strenv(CHART))] | length > 0) |
+        .namespace] | unique | join(" ")' "${apps}") "
+    gateway_namespaces=" $(CHART="${OTEL_GATEWAY_CHART}" yq -r '[.spec.defaultValues.apps // [] | .[] |
+        select([(.releases // [])[] | select((.chart // "") | sub("/$"; "") == strenv(CHART))] | length > 0) |
+        .namespace] | unique | join(" ")' "${apps}") "
+    local traced=false
+    while IFS=$'\t' read -r app tag value endpoint; do
+        [[ -n "${app}" ]] || continue
+        if [[ "${tag}" != "!!str" || ! "${value}" =~ ^(true|false)$ ]]; then
+            fail "${apps}: ${app}'s config.votersTracing ${value} isn't the string \"true\" or \"false\", the voters" \
+                "manifests read it from the voters-config ConfigMap"
+            continue
+        fi
+        [[ "${value}" == "true" ]] || continue
+        traced=true
+        namespace="$(url_namespace "${endpoint}")"
+        if [[ -z "${namespace}" || "${gateway_namespaces}" != *" ${namespace} "* ]]; then
+            fail "${apps}: ${app} sets votersTracing \"true\", but its votersOtelEndpoint ${endpoint} isn't in the" \
+                "namespace of an app with an otel gateway release, ${OTEL_GATEWAY_CHART}"
+        fi
+    done < <(DEFAULT="${VOTERS_OTEL_ENDPOINT_DEFAULT}" yq -r '.spec.defaultValues.apps // [] | .[] |
+        select(.source.sourceGitHubOrg == "pc-dae-voters" and .source.sourceGitHubRepo == "voters") |
+        select(.config | has("votersTracing")) |
+        [.name, (.config.votersTracing | tag), (.config.votersTracing | tostring),
+            (.config.votersOtelEndpoint // strenv(DEFAULT) | tostring)] | @tsv' "${apps}")
+    [[ "${traced}" == "true" ]] || return 0
+
+    if [[ "${tempo_namespaces}" == "  " ]]; then
+        fail "${apps}: a voters app sets votersTracing \"true\", but no app has a tempo chart release, ${TEMPO_CHART}"
+    fi
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release enabled url; do
+        [[ -n "${release}" ]] || continue
+        if [[ "${enabled}" != "true" ]]; then
+            fail "${apps}: a voters app sets votersTracing \"true\", but ${release} doesn't set" \
+                "targets.tempo.enabled: true, so the gateway has no traces receiver"
+        elif namespace="$(url_namespace "${url}")"; [[ -z "${namespace}" || "${tempo_namespaces}" != *" ${namespace} "* ]]; then
+            fail "${apps}: ${release}'s targets.tempo.endpoint ${url} isn't in a tempo app's namespace"
+        fi
+    done < <(CHART="${OTEL_GATEWAY_CHART}" DEFAULT="${OTEL_GATEWAY_TEMPO_ENDPOINT_DEFAULT}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select((.chart // "") | sub("/$"; "") == strenv(CHART)) |
+        [$app.name + ", release " + .name, (.values.targets.tempo.enabled // false | tostring),
+            (.values.targets.tempo.endpoint // strenv(DEFAULT) | tostring)] | @tsv' "${apps}")
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\t' read -r release enabled url; do
+        [[ -n "${release}" ]] || continue
+        if [[ "${enabled}" != "true" ]]; then
+            fail "${apps}: a voters app sets votersTracing \"true\", but ${release} doesn't set" \
+                "datasources.tempo.enabled: true, so Grafana can't show the traces"
+        elif namespace="$(url_namespace "${url}")"; [[ -z "${namespace}" || "${tempo_namespaces}" != *" ${namespace} "* ]]; then
+            fail "${apps}: ${release}'s datasources.tempo.url ${url} isn't in a tempo app's namespace"
+        fi
+    done < <(CHART="${GRAFANA_CHART}" DEFAULT="${GRAFANA_TEMPO_URL_DEFAULT}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select((.chart // "") | sub("/$"; "") == strenv(CHART)) |
+        [$app.name + ", release " + .name, (.values.datasources.tempo.enabled // false | tostring),
+            (.values.datasources.tempo.url // strenv(DEFAULT) | tostring)] | @tsv' "${apps}")
+}
+
+# tempo_rendered_memory <values.yaml> <rendered upstream tempo chart> <description>: the tempo StatefulSet's GOMEMLIMIT
+# is goMemLimitPercentage of its memory limit, none for 0 or a limit that isn't in Mi or Gi, as the chart sets it
+function tempo_rendered_memory() {
+    local gomem memory want got
+    gomem="$(yq -r ".goMemLimitPercentage // ${TEMPO_GOMEMLIMIT_DEFAULT}" "$1")"
+    memory="$(yq ea -r 'select(.kind == "StatefulSet" and .metadata.name == "tempo") |
+        .spec.template.spec.containers[0].resources.limits.memory // ""' "$2" | head -n 1)"
+    got="$(yq ea -r 'select(.kind == "StatefulSet" and .metadata.name == "tempo") |
+        .spec.template.spec.containers[0].env // [] | .[] | select(.name == "GOMEMLIMIT") | .value' "$2" | head -n 1)"
+    if [[ "${gomem}" == "0" || ! "${memory}" =~ ^[0-9]+(Mi|Gi)$ ]]; then
+        want=""
+    else
+        want="$(($(mebibytes "${memory}") * gomem / 100))MiB"
+    fi
+    [[ "${got}" == "${want}" ]] ||
+        fail "$3: Tempo's GOMEMLIMIT ${got:-none} isn't goMemLimitPercentage ${gomem}% of its memory limit" \
+            "${memory:-none}, ${want:-none}"
+}
+
 # mimir_rendered_storage <values.yaml> <rendered mimir chart> <description>: in monolithic mode, with
 # monolithic.storage.storageClass set, the mimir StatefulSet's data volume claim has that storage class
 function mimir_rendered_storage() {
@@ -1495,6 +1631,10 @@ function source_release() {
         fi
         kubeconform_check -ignore-missing-schemas "${dir}/hr-${hr}-upstream.yaml" ||
             fail "${apps}: ${app}, release ${name}: ${upstream}'s resources"
+        if [[ "${chart%/}" == "${TEMPO_CHART}" && "${upstream}" == "tempo" ]]; then
+            tempo_rendered_memory "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
+                "${apps}: ${app}, release ${name}"
+        fi
         if [[ "${chart}" == "${LOKI_CHART}" && "${upstream}" == "loki" ]]; then
             loki_rendered_requests "${dir}/values.yaml" "${dir}/hr-${hr}-upstream.yaml" \
                 "${apps}: ${app}, release ${name}"
@@ -1585,6 +1725,8 @@ for apps in "${apps_files[@]}"; do
     otel_gateway_memory "${apps}"
     otel_gateway_pprof "${apps}"
     mimir_memory "${apps}"
+    tempo_memory "${apps}"
+    tracing "${apps}"
     cluster_config="$(dirname "$(dirname "$(dirname "${apps}")")")/flux/cluster-config.yaml"
     if [[ -f "${cluster_config}" ]]; then
         registry "${cluster_config}"

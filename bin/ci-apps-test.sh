@@ -35,14 +35,18 @@
 # mimir release without monolithic.storage.storageClass local-node or
 # persistentVolumeClaimRetentionPolicy.whenDeleted Delete, or whose chart renders another storage class or no retention
 # policy, a kind cluster's grafana release
-# without grafana.persistence.enabled true, a cluster-config
+# without grafana.persistence.enabled true, a tempo release with GOMEMLIMIT, goMemLimitPercentage, the chart's 85% by
+# default, less than 5 points below KubeContainerMemoryHigh's 70% or not a number, a voters app whose votersTracing
+# isn't the string "true" or "false", or, with "true", whose votersOtelEndpoint isn't an otel gateway app's namespace,
+# with no tempo app, an otel gateway release without targets.tempo.enabled, a grafana release without
+# datasources.tempo.enabled, or their endpoint and URL not in a tempo app's namespace, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.23
+# Version: 1.24
 
 set -euo pipefail
 
@@ -1249,6 +1253,152 @@ expect fail "a Claude agent runner set with sessionStore on a cluster without cl
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(yq '.spec.defaultValues.apps |= map(select(.name != "claude-orchestrator"))' "${LOCAL_APPS}" |
         cluster session-store-no-orchestrator)"
+
+# A tempo release's GOMEMLIMIT, goMemLimitPercentage, the chart's 85% by default, must be at least 5 points below
+# KubeContainerMemoryHigh's 70%, as Mimir's, issue #321
+expect pass "a tempo release with GOMEMLIMIT 5 below the alert's threshold" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app tempo ./tempo/tempo '              goMemLimitPercentage: 65' | cluster tempo-gomem-65)"
+expect pass "a tempo release without GOMEMLIMIT" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app tempo ./tempo/tempo '              goMemLimitPercentage: 0' | cluster tempo-no-gomem)"
+expect fail "a tempo release with the chart's default GOMEMLIMIT" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(obs_app tempo ./tempo/tempo | cluster tempo-default-gomem)"
+if ! grep -q "tempo, release tempo's goMemLimitPercentage 85 is above 65" "${work}/output"; then
+    echo "FAIL: a tempo release with the chart's default GOMEMLIMIT: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a tempo release with a GOMEMLIMIT percentage that isn't a number" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app tempo ./tempo/tempo '              goMemLimitPercentage: "60%"' | cluster tempo-gomem-string)"
+
+# A voters app's votersTracing is the string "true" or "false", and with "true" the otel gateway sends traces to a
+# tempo app's Tempo and Grafana has its data source, issue #321
+# tracing_apps <votersTracing YAML> [<gateway targets.tempo YAML>] [<grafana datasources.tempo YAML>] [<tempo app's
+# namespace, none for no tempo app>] [<more voters config YAML>]: a voters app, and the otel, tempo and grafana apps
+function tracing_apps() {
+    local gateway="${2-                tempo:
+                  enabled: true}" grafana="${3-                tempo:
+                  enabled: true}" tempo="${4-tempo}"
+    [[ -n "${gateway}" ]] || gateway='                {}'
+    [[ -n "${grafana}" ]] || grafana='                {}'
+    cat <<APPS
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  type: Static
+  defaultValues:
+    apps:
+      - name: voters
+        namespace: voters
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae-voters
+          sourceGitHubRepo: voters
+          sourceBranch: main
+          sourcePath: deploy/kind
+        config:
+          votersRegistry: docker.io/paulcarltondae
+          votersImageTag: "1.2.0"
+$1
+${5:-}
+      - name: otel
+        namespace: otel
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+        releases:
+          - name: otel-gateway
+            chart: ./otel/gateway/collector
+            values:
+              targets:
+${gateway}
+      - name: grafana
+        namespace: grafana
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+        releases:
+          - name: grafana
+            chart: ./grafana/grafana
+            values:
+              alerting:
+                github:
+                  enabled: true
+                rules:
+                  enabled: true
+              grafana:
+                persistence:
+                  enabled: true
+              datasources:
+${grafana}
+APPS
+    if [[ -n "${tempo}" ]]; then
+        cat <<APPS
+      - name: tempo
+        namespace: ${tempo}
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+        releases:
+          - name: tempo
+            chart: ./tempo/tempo
+            values:
+              goMemLimitPercentage: 60
+APPS
+    fi
+}
+expect pass "a traced voters app with the otel gateway's tempo target, a tempo app and Grafana's data source" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(tracing_apps '          votersTracing: "true"' | cluster tracing)"
+expect pass "a voters app with votersTracing \"false\" and no tempo app" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(tracing_apps '          votersTracing: "false"' "" "" "" | cluster tracing-off)"
+expect fail "a voters app with votersTracing true, a boolean" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(tracing_apps '          votersTracing: true' | cluster tracing-boolean)"
+if ! grep -q "voters's config.votersTracing true isn't the string \"true\" or \"false\"" "${work}/output"; then
+    echo "FAIL: a voters app with votersTracing true, a boolean: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a traced voters app with no tempo app" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(tracing_apps '          votersTracing: "true"' "" "" "" | cluster tracing-no-tempo)"
+if ! grep -q "but no app has a tempo chart release" "${work}/output" ||
+    ! grep -q "otel, release otel-gateway doesn't set targets.tempo.enabled: true" "${work}/output" ||
+    ! grep -q "grafana, release grafana doesn't set datasources.tempo.enabled: true" "${work}/output"; then
+    echo "FAIL: a traced voters app with no tempo app: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a traced voters app with the gateway's tempo target off" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(tracing_apps '          votersTracing: "true"' '                tempo:
+                  enabled: false' | cluster tracing-gateway-off)"
+expect fail "a traced voters app without Grafana's Tempo data source" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(tracing_apps '          votersTracing: "true"' '                tempo:
+                  enabled: true' "" | cluster tracing-no-datasource)"
+expect fail "a traced voters app with its tempo app in another namespace than the defaults'" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(tracing_apps '          votersTracing: "true"' '                tempo:
+                  enabled: true' '                tempo:
+                  enabled: true' traces | cluster tracing-tempo-namespace)"
+if ! grep -q "targets.tempo.endpoint http://tempo.tempo.svc:4318 isn't in a tempo app's namespace" "${work}/output"; then
+    echo "FAIL: a traced voters app with its tempo app in another namespace: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect pass "the same with the gateway's endpoint and Grafana's URL in that namespace" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(tracing_apps '          votersTracing: "true"' '                tempo:
+                  enabled: true
+                  endpoint: http://tempo.traces.svc:4318' '                tempo:
+                  enabled: true
+                  url: http://tempo.traces.svc:3200' traces | cluster tracing-tempo-traces)"
+expect fail "a traced voters app whose votersOtelEndpoint isn't the otel gateway's namespace" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(tracing_apps '          votersTracing: "true"' '                tempo:
+                  enabled: true' '                tempo:
+                  enabled: true' tempo '          votersOtelEndpoint: http://collector.observability.svc:4318' |
+        cluster tracing-endpoint)"
 
 # bin/ci-runner-scale-sets.sh: the repository's scale set names are unique and every kind one has an aws- one, the
 # same name in two clusters, a kind scale set without an aws- one, or a runner set without a name, fail
