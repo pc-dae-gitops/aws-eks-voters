@@ -776,16 +776,18 @@ spec:
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 6Gi. The request, 1536Mi, is between what Claude Code uses, about 600Mi, and
-                # a build's 2Gi or more, so two agents, 1792Mi each with the sidecar, leave room for a CD runner. So
-                # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
-                # the others wait, Pending, until one finishes, see the Memory section of README.md
+                # it may burst to 4 CPUs and 6Gi. The request, 1280Mi, is above what Claude Code uses, about 300Mi to
+                # 600Mi, and below a build's 2Gi or more. With the sidecar a pod requests 1536Mi, no less than a CD
+                # runner pod, so when an agent run ends the Pending CD pod, which has the higher priority, fits in the
+                # memory it frees, rather than starving behind smaller agent pods, issue #328. bin/ci-local-memory.sh
+                # checks it. So the kind cluster's node, which reserves memory for the system, only starts a runner that
+                # fits, and the others wait, Pending, until one finishes, see the Memory section of README.md
                 # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
                 # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
                     cpu: 250m
-                    memory: 1536Mi
+                    memory: 1280Mi
                   limits:
                     cpu: "4"
                     memory: 6Gi
@@ -903,16 +905,18 @@ spec:
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 6Gi. The request, 1536Mi, is between what Claude Code uses, about 600Mi, and
-                # a build's 2Gi or more, so two agents, 1792Mi each with the sidecar, leave room for a CD runner. So
-                # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
-                # the others wait, Pending, until one finishes, see the Memory section of README.md
+                # it may burst to 4 CPUs and 6Gi. The request, 1280Mi, is above what Claude Code uses, about 300Mi to
+                # 600Mi, and below a build's 2Gi or more. With the sidecar a pod requests 1536Mi, no less than a CD
+                # runner pod, so when an agent run ends the Pending CD pod, which has the higher priority, fits in the
+                # memory it frees, rather than starving behind smaller agent pods, issue #328. bin/ci-local-memory.sh
+                # checks it. So the kind cluster's node, which reserves memory for the system, only starts a runner that
+                # fits, and the others wait, Pending, until one finishes, see the Memory section of README.md
                 # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
                 # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
                     cpu: 250m
-                    memory: 1536Mi
+                    memory: 1280Mi
                   limits:
                     cpu: "4"
                     memory: 6Gi
@@ -1030,16 +1034,18 @@ spec:
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 6Gi. The request, 1536Mi, is between what Claude Code uses, about 600Mi, and
-                # a build's 2Gi or more, so two agents, 1792Mi each with the sidecar, leave room for a CD runner. So
-                # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
-                # the others wait, Pending, until one finishes, see the Memory section of README.md
+                # it may burst to 4 CPUs and 6Gi. The request, 1280Mi, is above what Claude Code uses, about 300Mi to
+                # 600Mi, and below a build's 2Gi or more. With the sidecar a pod requests 1536Mi, no less than a CD
+                # runner pod, so when an agent run ends the Pending CD pod, which has the higher priority, fits in the
+                # memory it frees, rather than starving behind smaller agent pods, issue #328. bin/ci-local-memory.sh
+                # checks it. So the kind cluster's node, which reserves memory for the system, only starts a runner that
+                # fits, and the others wait, Pending, until one finishes, see the Memory section of README.md
                 # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
                 # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
                     cpu: 250m
-                    memory: 1536Mi
+                    memory: 1280Mi
                   limits:
                     cpu: "4"
                     memory: 6Gi
@@ -1157,16 +1163,18 @@ spec:
                 cache:
                   enabled: true
                 # The agent builds and tests changes in the pod, e.g. go test, mvn verify, npm ci, from a cold cache, so
-                # it may burst to 4 CPUs and 6Gi. The request, 1536Mi, is between what Claude Code uses, about 600Mi, and
-                # a build's 2Gi or more, so two agents, 1792Mi each with the sidecar, leave room for a CD runner. So
-                # the kind cluster's node, which reserves memory for the system, only starts a runner that fits, and
-                # the others wait, Pending, until one finishes, see the Memory section of README.md
+                # it may burst to 4 CPUs and 6Gi. The request, 1280Mi, is above what Claude Code uses, about 300Mi to
+                # 600Mi, and below a build's 2Gi or more. With the sidecar a pod requests 1536Mi, no less than a CD
+                # runner pod, so when an agent run ends the Pending CD pod, which has the higher priority, fits in the
+                # memory it frees, rather than starving behind smaller agent pods, issue #328. bin/ci-local-memory.sh
+                # checks it. So the kind cluster's node, which reserves memory for the system, only starts a runner that
+                # fits, and the others wait, Pending, until one finishes, see the Memory section of README.md
                 # The CPU request is small, 250m: the node's CPU requests, not its memory, were what kept runners
                 # Pending, and CPU a pod is short of only slows it, memory it is short of kills it
                 resources:
                   requests:
                     cpu: 250m
-                    memory: 1536Mi
+                    memory: 1280Mi
                   limits:
                     cpu: "4"
                     memory: 6Gi
@@ -1345,11 +1353,15 @@ spec:
                 buildkit:
                   enabled: true
                   # The chart's default request is 1Gi and its limit 8Gi. BuildKit runs the build steps, e.g.
-                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need
+                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need, up to
+                  # its limit. It requests the chart's 1Gi, not 2Gi, so the pod, with the runner's 512Mi, requests no
+                  # more than a Claude agent runner pod, 1536Mi: with 2Gi it waited behind the smaller agent pods, which
+                  # took the memory each finished agent run freed, while the node was full, issue #328.
+                  # bin/ci-local-memory.sh checks it
                   resources:
                     requests:
                       cpu: 500m
-                      memory: 2Gi
+                      memory: 1Gi
                     limits:
                       cpu: "4"
                       memory: 6Gi
@@ -1415,11 +1427,15 @@ spec:
                 buildkit:
                   enabled: true
                   # The chart's default request is 1Gi and its limit 8Gi. BuildKit runs the build steps, e.g.
-                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need
+                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need, up to
+                  # its limit. It requests the chart's 1Gi, not 2Gi, so the pod, with the runner's 512Mi, requests no
+                  # more than a Claude agent runner pod, 1536Mi: with 2Gi it waited behind the smaller agent pods, which
+                  # took the memory each finished agent run freed, while the node was full, issue #328.
+                  # bin/ci-local-memory.sh checks it
                   resources:
                     requests:
                       cpu: 500m
-                      memory: 2Gi
+                      memory: 1Gi
                     limits:
                       cpu: "4"
                       memory: 6Gi
@@ -1488,11 +1504,15 @@ spec:
                 buildkit:
                   enabled: true
                   # The chart's default request is 1Gi and its limit 8Gi. BuildKit runs the build steps, e.g.
-                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need
+                  # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need, up to
+                  # its limit. It requests the chart's 1Gi, not 2Gi, so the pod, with the runner's 512Mi, requests no
+                  # more than a Claude agent runner pod, 1536Mi: with 2Gi it waited behind the smaller agent pods, which
+                  # took the memory each finished agent run freed, while the node was full, issue #328.
+                  # bin/ci-local-memory.sh checks it
                   resources:
                     requests:
                       cpu: 500m
-                      memory: 2Gi
+                      memory: 1Gi
                     limits:
                       cpu: "4"
                       memory: 6Gi
