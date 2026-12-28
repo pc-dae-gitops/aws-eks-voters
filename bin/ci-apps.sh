@@ -6,10 +6,14 @@
 #    runner.buildkit.enabled, the rootless BuildKit sidecar, not the general runner sets, and every claude-* app's
 #    arc-runners chart releases set it, so the agent can build images to check a change before it pushes, see the
 #    comments in the clusters' apps.yaml. When rendered, a release with runner.buildkit.enabled has the buildkit
-#    container. Only the cd-* apps set runner.priorityClass, every cd-* app's arc-runners chart releases set
-#    runner.priorityClass.create, so their pods are scheduled ahead of the agent and CI runners' on a full node and
-#    merged releases are published, pc-dae-gitops/mac-k8s#152. When rendered with a chart that declares
-#    runner.priorityClass, such a release has its PriorityClass and the runner pod its priorityClassName.
+#    container. Every cd-* app's arc-runners chart releases set runner.priorityClass.create, so their pods are
+#    scheduled ahead of the agent and CI runners' on a full node and merged releases are published,
+#    pc-dae-gitops/mac-k8s#152. The general, CI, runner sets may set runner.priorityClass.create too, with a value
+#    below every cd-* release's, so CI goes ahead of the agents but behind CD, issue #328. The Claude agent runner
+#    sets, claude-*, don't set runner.priorityClass, so they keep the default, 0, and go last. No app sets
+#    runner.priorityClass.name, whose value can't be checked, or preemptionPolicy PreemptLowerPriority, which would
+#    evict running jobs. When rendered with a chart that declares runner.priorityClass, a release with create has its
+#    PriorityClass and the runner pod its priorityClassName.
 #  - Every arc-runners chart release sets runnerImage: the chart's default image, paulcarltondae/arc-runner:<tag>, isn't
 #    always published, and is prefixed with the cluster-config's registry.
 #  - No app's config or release values use the kind cluster's local registry, localhost[:<port>]/..., which only has the
@@ -152,7 +156,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.23
+# Version: 1.24
 
 set -euo pipefail
 
@@ -288,13 +292,42 @@ function policy() {
     done <<<"${offenders}"
 
     offenders="$(yq -r '
-        .spec.defaultValues.apps // [] | .[] | select(.name | test("^cd-") | not) |
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^claude-")) |
         select([.releases // [] | .[] | select(.values.runner | has("priorityClass"))] | length > 0) |
         .name' "${apps}")"
     while read -r app; do
         [[ -n "${app}" ]] || continue
-        fail "${apps}: ${app} sets runner.priorityClass, only the cd-* apps' runners go ahead of the others," \
-            "pc-dae-gitops/mac-k8s#152"
+        fail "${apps}: ${app} sets runner.priorityClass, the Claude agent runners go behind the CD and CI runners," \
+            "issue #328"
+    done <<<"${offenders}"
+
+    # shellcheck disable=SC2016 # $app is a yq variable
+    offenders="$(yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] |
+        select(.values.runner.priorityClass != null) |
+        select((.values.runner.priorityClass | has("name")) or
+            .values.runner.priorityClass.preemptionPolicy == "PreemptLowerPriority") |
+        $app.name + ", release " + .name' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app} sets runner.priorityClass.name or preemptionPolicy PreemptLowerPriority, runners only" \
+            "go ahead in the queue with their own PriorityClass, they never evict a running job, pc-dae-gitops/mac-k8s#152"
+    done <<<"${offenders}"
+
+    # The chart's default priorityClass.value is 1000, a CI runner set's must be below every CD runner set's
+    # shellcheck disable=SC2016 # $app is a yq variable
+    offenders="$(yq -r '
+        [.spec.defaultValues.apps // [] | .[] | select(.name | test("^cd-")) | .releases // [] | .[] |
+            .values.runner.priorityClass.value // 1000] as $cd | ($cd | min // 1000) as $lowest |
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^(cd|claude)-") | not) | . as $app |
+        .releases // [] | .[] | select(.values.runner.priorityClass != null) |
+        select((.values.runner.priorityClass.value // 1000) >= $lowest) |
+        $app.name + ", release " + .name + ", " + ((.values.runner.priorityClass.value // 1000) | tostring) +
+            " not below " + ($lowest | tostring)' "${apps}")"
+    while read -r app; do
+        [[ -n "${app}" ]] || continue
+        fail "${apps}: ${app}: a CI runner set's runner.priorityClass.value must be below every cd-* app's, so CD" \
+            "goes first, issue #328"
     done <<<"${offenders}"
 
     # shellcheck disable=SC2016 # $app is a yq variable

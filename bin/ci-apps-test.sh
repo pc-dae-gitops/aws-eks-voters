@@ -2,7 +2,9 @@
 
 # Tests bin/ci-apps.sh's policy and variable checks, and bin/ci-yaml.sh, on sample files: the repository's apps pass,
 # and a general app with BuildKit, a non-CD app, a Claude agent one too, with the Docker Hub credentials, a Claude agent
-# runner set without BuildKit, a cd-* app without runner.priorityClass.create, a non-CD app with runner.priorityClass,
+# runner set without BuildKit, a cd-* app without runner.priorityClass.create, a Claude agent app with
+# runner.priorityClass, a CI app with a runner.priorityClass.value not below the cd-* apps', the chart's 1000 by
+# default, any app with runner.priorityClass.name or preemptionPolicy PreemptLowerPriority,
 # a runner set without runnerImage or with an image in the kind cluster's local registry, a
 # Claude agent runner set without runner.resources' requests and limits, a voters app
 # without votersRegistry or with the local registry, a cd-* app or an app on a cluster that isn't kind with
@@ -40,7 +42,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.22
+# Version: 1.23
 
 set -euo pipefail
 
@@ -144,9 +146,21 @@ expect fail "a cd-* app without runner.priorityClass.create" "${ROOT_DIR}/bin/ci
 expect fail "a cd-* app with runner.priorityClass.create false" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app cd-example "${BUILDKIT}
 ${PRIORITY/true/false}" | cluster cd-priority-off)"
-expect fail "a general app with runner.priorityClass.create" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app example "${BUILDKIT/buildkit:/cache:}
+expect pass "a general app with runner.priorityClass.create and a value below CD's" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app example "${BUILDKIT/buildkit:/cache:}
+${PRIORITY}
+                  value: 500" | cluster priority-ci)"
+expect fail "a general app with runner.priorityClass.create at the default value, CD's" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app example "${BUILDKIT/buildkit:/cache:}
 ${PRIORITY}" | cluster priority)"
+expect fail "a general app with runner.priorityClass.value 1000" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app example "${BUILDKIT/buildkit:/cache:}
+${PRIORITY}
+                  value: 1000" | cluster priority-1000)"
+expect fail "a cd-* app with preemptionPolicy PreemptLowerPriority" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app cd-example "${BUILDKIT}
+${PRIORITY}
+                  preemptionPolicy: PreemptLowerPriority" | cluster cd-preempt)"
 expect fail "an arc-* app with runner.priorityClass.name" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app arc-example "${BUILDKIT/buildkit:/cache:}
                 priorityClass:
@@ -211,6 +225,15 @@ ${CUSTOM_CA}
 ${KIND_TARGET_READER}"
 expect pass "a Claude agent runner set with runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-resources)"
+expect fail "a Claude agent runner set with runner.priorityClass" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(app claude-example "${RESOURCES}
+${PRIORITY}
+${CLAUDE_ENV_FROM}
+                extraEnv:
+${GRAFANA_URL}
+${GRAFANA_CA_FILE}
+${CUSTOM_CA}
+${KIND_TARGET_READER}" "${GRAFANA_SECRET}" | cluster claude-priority)"
 expect fail "a Claude agent runner set without runner.resources" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "" | cluster claude-no-resources)"
 expect fail "a Claude agent runner set without BuildKit" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \

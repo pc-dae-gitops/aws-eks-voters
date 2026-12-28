@@ -507,6 +507,13 @@ spec:
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
                   enabled: true
+                # Schedule the CI runner pods behind the CD runners' and ahead of the Claude agent runners', without
+                # preempting them, so on a full node CI isn't starved by agent runs, many started by alerts, and a
+                # fix's checks run before the next agent, issue #328. The value is below the cd-* apps', the chart's
+                # 1000, the agents keep the default, 0, see the arc-runners chart's runner.priorityClass
+                priorityClass:
+                  create: true
+                  value: 500
                 # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
                 # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
                 # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
@@ -562,6 +569,13 @@ spec:
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
                   enabled: true
+                # Schedule the CI runner pods behind the CD runners' and ahead of the Claude agent runners', without
+                # preempting them, so on a full node CI isn't starved by agent runs, many started by alerts, and a
+                # fix's checks run before the next agent, issue #328. The value is below the cd-* apps', the chart's
+                # 1000, the agents keep the default, 0, see the arc-runners chart's runner.priorityClass
+                priorityClass:
+                  create: true
+                  value: 500
                 # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
                 # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
                 # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
@@ -617,6 +631,13 @@ spec:
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
                   enabled: true
+                # Schedule the CI runner pods behind the CD runners' and ahead of the Claude agent runners', without
+                # preempting them, so on a full node CI isn't starved by agent runs, many started by alerts, and a
+                # fix's checks run before the next agent, issue #328. The value is below the cd-* apps', the chart's
+                # 1000, the agents keep the default, 0, see the arc-runners chart's runner.priorityClass
+                priorityClass:
+                  create: true
+                  value: 500
                 # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
                 # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
                 # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
@@ -674,6 +695,13 @@ spec:
                 # chart's runner.cache. Not for the cd-* apps, which publish with credentials
                 cache:
                   enabled: true
+                # Schedule the CI runner pods behind the CD runners' and ahead of the Claude agent runners', without
+                # preempting them, so on a full node CI isn't starved by agent runs, many started by alerts, and a
+                # fix's checks run before the next agent, issue #328. The value is below the cd-* apps', the chart's
+                # 1000, the agents keep the default, 0, see the arc-runners chart's runner.priorityClass
+                priorityClass:
+                  create: true
+                  value: 500
                 # The kind cluster's node reserves memory for the system, so the scheduler only starts a runner when its
                 # request fits, see the Memory section of README.md. The chart's default request is 2Gi and its limit
                 # 8Gi. With 4Gi a JVM build's default heap, a quarter of the limit, e.g. mvn verify's, is 1Gi
@@ -1336,7 +1364,8 @@ spec:
                   printLogToStdout: "0"
                 # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
                 # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
-                # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it
+                # pc-dae-gitops/mac-k8s#152. The CI runners have a lower priority, and the agents the lowest, the
+                # default 0, issue #328, bin/ci-apps.sh checks it
                 priorityClass:
                   create: true
                 envFromSecrets:
@@ -1410,7 +1439,8 @@ spec:
                   printLogToStdout: "0"
                 # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
                 # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
-                # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it
+                # pc-dae-gitops/mac-k8s#152. The CI runners have a lower priority, and the agents the lowest, the
+                # default 0, issue #328, bin/ci-apps.sh checks it
                 priorityClass:
                   create: true
                 envFromSecrets:
@@ -1487,7 +1517,8 @@ spec:
                   printLogToStdout: "0"
                 # Schedule the CD runner pods ahead of the agent and CI runners, without preempting them, so a merged
                 # release is published while the node is full, see the arc-runners chart's runner.priorityClass and
-                # pc-dae-gitops/mac-k8s#152. Only the cd-* apps set it, bin/ci-apps.sh checks it
+                # pc-dae-gitops/mac-k8s#152. The CI runners have a lower priority, and the agents the lowest, the
+                # default 0, issue #328, bin/ci-apps.sh checks it
                 priorityClass:
                   create: true
                 envFromSecrets:
