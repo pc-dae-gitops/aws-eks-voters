@@ -12,12 +12,15 @@
 #  - This repository, SELF_REPO, read from the checkout's own claude.yaml, so a pull request's change counts: when it
 #    passes merge-on-approval: false, it has merge: true. Otherwise its approved pull requests wait forever. Another
 #    repository that passes it without merge: true is only a warning, as it switches over first, see the README.
+#  - Its config.mergeWaitMinutes, how long it waits for an approved commit's runs before giving up on the merge, is,
+#    when set, a whole number of at least 60, the chart's default, and the same in every cluster's orchestrator, unset
+#    counting as 60. Issue #320: at 60, merges gave up while runs were only queued for a runner.
 # Needs yq and curl. Reads the other repositories' claude.yaml from CLAUDE_YAML_BASE_URL, default
 # https://raw.githubusercontent.com, at <base>/<owner>/<repository>/main/.github/workflows/claude.yaml, so they must be
 # public.
 # Usage: bin/ci-orchestrator-merge.sh [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml.
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -70,6 +73,8 @@ function claude_yaml() {
 
 # One "<apps.yaml> <repo> <merge>" line per repository of each cluster's orchestrator
 : > "${work}/repos"
+# One "<apps.yaml> <mergeWaitMinutes>" line per cluster's orchestrator
+: > "${work}/waits"
 for apps in "${apps_files[@]}"; do
     count="$(APP="${ORCHESTRATOR_APP}" yq '[.spec.defaultValues.apps // [] | .[] | select(.name == strenv(APP))] |
         length' "${apps}")"
@@ -78,6 +83,15 @@ for apps in "${apps_files[@]}"; do
         .releases[]?.values.config.dryRun] | .[0] | tostring' "${apps}")"
     # Unset is the chart's default, true. Not "// true" above, yq's alternative operator replaces false too
     if [[ "${dry_run}" == "null" || -z "${dry_run}" ]]; then dry_run=true; fi
+    merge_wait="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+        .releases[]?.values.config.mergeWaitMinutes] | .[0] | tostring' "${apps}")"
+    if [[ "${merge_wait}" == "null" || -z "${merge_wait}" ]]; then
+        merge_wait=60
+    elif ! [[ "${merge_wait}" =~ ^[0-9]+$ ]] || [[ "${merge_wait}" -lt 60 ]]; then
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.mergeWaitMinutes is ${merge_wait}, not a whole number of at least" \
+            "60, the chart's default, so merges would give up sooner, issue #320"
+    fi
+    echo "${apps} ${merge_wait}" >> "${work}/waits"
     while read -r repo merge; do
         [[ -z "${repo}" ]] && continue
         if [[ "${merge}" == "true" && "${dry_run}" != "false" ]]; then
@@ -89,6 +103,14 @@ for apps in "${apps_files[@]}"; do
         .releases[]?.values.config.repositories // [] | .[]] | .[] | .repo + " " + ((.merge == true) | tostring)' \
         "${apps}")
 done
+
+waits="$(awk '{ print $2 }' "${work}/waits" | sort -u | paste -sd, -)"
+if [[ "${waits}" == *,* ]]; then
+    fail "config.mergeWaitMinutes differs between the clusters' ${ORCHESTRATOR_APP} apps, ${waits}, set it the same" \
+        "in each, as RUNNER_PREFIX chooses which server merges a repository's pull requests"
+elif [[ -n "${waits}" ]]; then
+    echo "mergeWaitMinutes ${waits}"
+fi
 
 checked=0
 while read -r repo; do
