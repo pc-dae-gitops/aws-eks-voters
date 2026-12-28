@@ -256,10 +256,15 @@ spec:
                 # Mac's $KIND_DATA_DIR/storage: Mimir's filesystem bucket stores a checksum in each file's
                 # user.thanos.objstore.sha256sum extended attribute, which Docker Desktop's file sharing doesn't
                 # support, so on standard no block was ever shipped, compacted or deleted for retention, issue #290.
-                # bin/ci-apps.sh checks it. Its volume is lost when the kind cluster is recreated, as standard's are
+                # bin/ci-apps.sh checks it. Its volume is lost when the kind cluster is recreated, as standard's are.
+                # whenDeleted: Delete, so deleting the StatefulSet, which the orchestrator's cluster-action can do, also
+                # deletes its PVC, which cluster-action can't, e.g. to move it to another storage class, as the
+                # claim template's is immutable, issue #290. It loses Mimir's metrics, bin/ci-apps.sh checks it
                 storage:
                   size: 10Gi
                   storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Delete
               retention:
                 period: 14d
               mimir-distributed:

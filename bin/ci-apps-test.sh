@@ -30,7 +30,9 @@
 # StatefulSet mimir, as an observability main older than its mimir chart 0.2.0 does, a monolithic mimir release with
 # GOMEMLIMIT, monolithic.goMemLimitPercentage, the chart's 85% by default, less than 5 points below
 # KubeContainerMemoryHigh's 70% or not a number, or whose chart renders another GOMEMLIMIT, a kind cluster's monolithic
-# mimir release without monolithic.storage.storageClass local-node, or whose chart renders another storage class, a kind cluster's grafana release
+# mimir release without monolithic.storage.storageClass local-node or
+# persistentVolumeClaimRetentionPolicy.whenDeleted Delete, or whose chart renders another storage class or no retention
+# policy, a kind cluster's grafana release
 # without grafana.persistence.enabled true, a cluster-config
 # registry that isn't a host, a variable with no
 # value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
@@ -603,7 +605,9 @@ MIMIR_MONOLITHIC='              mode: monolithic
                     memory: 2Gi
                 goMemLimitPercentage: 60
                 storage:
-                  storageClass: local-node'
+                  storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Delete'
 expect pass "a kind cluster's monolithic mimir release" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(obs_app mimir ./mimir/mimir "${MIMIR_MONOLITHIC}" | cluster kind-mimir-monolithic)"
 # The Go GC lets the heap grow to GOMEMLIMIT, with the chart's 85% Mimir sat above KubeContainerMemoryHigh's 70%,
@@ -624,13 +628,17 @@ expect pass "a monolithic mimir release with GOMEMLIMIT 5 below the alert's thre
               monolithic:
                 goMemLimitPercentage: 65
                 storage:
-                  storageClass: local-node' | cluster kind-mimir-gomem-65)"
+                  storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Delete' | cluster kind-mimir-gomem-65)"
 expect pass "a monolithic mimir release without GOMEMLIMIT" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
                 goMemLimitPercentage: 0
                 storage:
-                  storageClass: local-node' | cluster kind-mimir-no-gomem)"
+                  storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Delete' | cluster kind-mimir-no-gomem)"
 expect fail "a monolithic mimir release with a GOMEMLIMIT percentage that isn't a number" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
@@ -646,6 +654,28 @@ if ! grep -q "mimir, release mimir doesn't set monolithic.storage.storageClass: 
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi
+# The orchestrator can delete the StatefulSet but not a PVC, so only whenDeleted: Delete lets it replace Mimir's volume,
+# aws-eks-voters#290
+expect fail "a kind cluster's monolithic mimir release that keeps its PVC when deleted" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 60
+                storage:
+                  storageClass: local-node' | cluster kind-mimir-retain)"
+if ! grep -q "mimir, release mimir doesn't set monolithic.storage.persistentVolumeClaimRetentionPolicy.whenDeleted: Delete" \
+    "${work}/output"; then
+    echo "FAIL: a kind cluster's monolithic mimir release that keeps its PVC when deleted: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a kind cluster's monolithic mimir release with whenDeleted: Retain" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(obs_app mimir ./mimir/mimir '              mode: monolithic
+              monolithic:
+                goMemLimitPercentage: 60
+                storage:
+                  storageClass: local-node
+                  persistentVolumeClaimRetentionPolicy:
+                    whenDeleted: Retain' | cluster kind-mimir-retain-explicit)"
 expect fail "a kind cluster's monolithic mimir release on standard" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(obs_app mimir ./mimir/mimir '              mode: monolithic
               monolithic:
@@ -716,6 +746,12 @@ spec:
           resources:
             limits:
               memory: {{ .Values.monolithic.resources.limits.memory }}
+  {{- if not .Values.noretention }}
+  {{- with .Values.monolithic.storage.persistentVolumeClaimRetentionPolicy }}
+  persistentVolumeClaimRetentionPolicy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -760,6 +796,18 @@ expect fail "a monolithic mimir release whose chart renders another storage clas
 if ! grep -q "Mimir's data volume claim's storage class is standard, not monolithic.storage.storageClass local-node" \
     "${work}/output"; then
     echo "FAIL: a monolithic mimir release whose chart renders another storage class: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# A chart that doesn't render the persistentVolumeClaimRetentionPolicy, as an observability mimir chart older than 0.3.0,
+# aws-eks-voters#290
+obs_app mimir ./mimir/mimir "${MIMIR_MONOLITHIC}
+              noretention: true" | cluster mimir-render-retention > /dev/null
+expect fail "a monolithic mimir release whose chart doesn't render its persistentVolumeClaimRetentionPolicy" \
+    env SOURCE_REPOS_DIR="${work}/mimir-new" "${ROOT_DIR}/bin/ci-apps.sh" \
+    "${work}/mimir-render-retention/apps/inputs/apps.yaml"
+if ! grep -q "the mimir StatefulSet's persistentVolumeClaimRetentionPolicy is {}, not" "${work}/output"; then
+    echo "FAIL: a monolithic mimir release whose chart doesn't render its retention policy: not reported" >&2
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi
