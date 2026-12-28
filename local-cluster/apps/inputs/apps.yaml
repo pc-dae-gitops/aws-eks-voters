@@ -332,20 +332,17 @@ spec:
                   limits_config:
                     ingestion_rate_mb: 16
                     ingestion_burst_size_mb: 32
-                  # The pattern ingester, for Grafana's Logs Drilldown, keeps the patterns it mines from every log line
-                  # for retain_for, Loki's default is 3h. At 3h, with a 2Gi limit, they held 1.6GB of Loki's 2GB heap,
-                  # more than any other part of Loki: Loki ran above its GOMEMLIMIT and spent its CPU on garbage
-                  # collection, and its gRPC calls to its own pattern ingester and ingester timed out, which logged
-                  # errors and fired KubePodLogErrors, issues #200, #238 and #260. 1h keeps a third of them, so Logs
-                  # Drilldown shows patterns for the last hour only. Each pattern's chunk preallocates a sample for
-                  # every 10s of max_chunk_age, Loki's default is 1h, 361 samples, even for a pattern seen once. With
-                  # thousands of patterns, mostly one-offs, the chunks still held 850MB of Loki's 1.6GB heap at a 1h
-                  # retain_for and fired KubeContainerMemoryHigh, issue #273. 15m preallocates a quarter of that, and
-                  # Logs Drilldown still shows 10s samples. bin/ci-apps.sh checks a kind cluster's monolithic Loki
-                  # keeps them for no more than 1h, in chunks of no more than 15m
+                  # The pattern ingester mines patterns from every log line for Grafana's Logs Drilldown Patterns
+                  # tab. Its patterns held more of Loki's heap than any other part of Loki: at Loki's defaults 1.6GB of
+                  # 2GB, so Loki spent its CPU on garbage collection and its calls to its own pattern ingester timed
+                  # out, issues #200, #238 and #260. A 1h retain_for, then 15m chunks, max_chunk_age, didn't fix it: the
+                  # pattern ingester still held 57% of the heap, 435MB of 756MB sampled, and Loki went back over 70% of
+                  # its 2560Mi limit within two hours, firing KubeContainerMemoryHigh, issues #273 and #291. So it is
+                  # off here, and Logs Drilldown has no Patterns tab on this cluster; queries, labels and the other tabs
+                  # still work. The EKS cluster's distributed Loki keeps it. bin/ci-apps.sh checks a kind cluster's
+                  # monolithic Loki disables it
                   pattern_ingester:
-                    retain_for: 1h
-                    max_chunk_age: 15m
+                    enabled: false
 
       - name: grafana
         namespace: grafana
