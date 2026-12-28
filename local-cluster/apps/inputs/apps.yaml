@@ -1198,6 +1198,12 @@ spec:
           - name: claude-orchestrator
             chart: ./local-cluster/apps/claude-orchestrator/chart
             values:
+              # The orchestration server's image, a release pc-dae-gitops/mac-k8s's CD has pushed to Docker Hub, its
+              # images/claude-orchestrator/VERSION. The chart's default is latest, pc-dae-gitops/mac-k8s#153, so pin it
+              # here, issue #296, and raise it, the same in both clusters' apps, only once
+              # docker buildx imagetools inspect paulcarltondae/claude-orchestrator:<version> succeeds.
+              # bin/ci-orchestrator-image.sh checks it
+              imageTag: "0.7.0"
               storageClass: ${storageClass}
               config:
                 dryRun: false

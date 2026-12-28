@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+
+# Tests bin/ci-orchestrator-image.sh on sample apps.yaml files, offline: it passes when every claude-orchestrator
+# release pins the same x.y.z imageTag, and fails when the tags differ, a release has no imageTag, uses latest, or sets
+# image. It also checks the Docker Hub lookup against a local stand-in for hub.docker.com.
+# Needs python3, yq, jq and curl.
+# Usage: bin/ci-orchestrator-image-test.sh
+# Version: 1.0
+
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." &>/dev/null && pwd)"
+CHECK="${ROOT_DIR}/bin/ci-orchestrator-image.sh"
+work="$(mktemp -d)"
+server_pid=""
+function cleanup() {
+    if [[ -n "${server_pid}" ]]; then kill "${server_pid}" 2>/dev/null || true; fi
+    rm -rf "${work}"
+}
+trap cleanup EXIT
+
+# apps <file> <imageTag|-> [<image>]: an apps.yaml with a claude-orchestrator release, "-" for no imageTag, and a
+# release of another chart
+function apps() {
+    {
+        printf '%s\n' 'spec:' '  defaultValues:' '    apps:' '      - name: claude-orchestrator' '        releases:' \
+            '          - name: claude-orchestrator' '            chart: ./local-cluster/apps/claude-orchestrator/chart' \
+            '            values:' '              storageClass: standard'
+        if [[ "$2" != "-" ]]; then echo "              imageTag: \"$2\""; fi
+        if [[ -n "${3:-}" ]]; then echo "              image: $3"; fi
+        printf '%s\n' '      - name: other' '        releases:' '          - name: other' '            chart: ./other/chart' \
+            '            values:' '              imageTag: latest'
+    } > "${work}/$1"
+    echo "${work}/$1"
+}
+
+failures=0
+# expect <pass|fail> <description> <args>...
+function expect() {
+    local want="$1" name="$2" got
+    shift 2
+    if "${CHECK}" "$@" > "${work}/out" 2>&1; then got=pass; else got=fail; fi
+    if [[ "${got}" == "${want}" ]]; then
+        echo "ok: ${name}"
+    else
+        echo "FAIL: ${name}: expected ${want}, got ${got}" >&2
+        sed 's/^/    /' "${work}/out" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+local_apps="$(apps local.yaml 0.7.0)"
+target_apps="$(apps target.yaml 0.7.0)"
+expect pass "the same x.y.z tag in both files" --offline "${local_apps}" "${target_apps}"
+expect fail "different tags across files" --offline "${local_apps}" "$(apps old.yaml 0.6.0)"
+expect fail "a release with no imageTag, the chart's default, latest" --offline "$(apps none.yaml -)"
+expect fail "imageTag latest" --offline "$(apps latest.yaml latest)"
+expect fail "imageTag v0.7.0" --offline "$(apps v.yaml v0.7.0)"
+expect fail "image set, which overrides imageTag" --offline \
+    "$(apps image.yaml 0.7.0 localhost:5001/claude-orchestrator:0.7.0)"
+printf '%s\n' 'spec:' '  defaultValues:' '    apps: []' > "${work}/empty.yaml"
+expect pass "no claude-orchestrator app" --offline "${work}/empty.yaml"
+
+# A commented out app list, as target-cluster's was before the EKS cluster existed, is restored and checked
+apps commented-src.yaml latest > /dev/null
+{
+    printf '%s\n' 'spec:' '  defaultValues:' '    apps: []' '#    apps:'
+    sed -n '4,$s/^/#/p' "${work}/commented-src.yaml"
+} > "${work}/commented.yaml"
+expect fail "a commented out app with imageTag latest" --offline "${work}/commented.yaml"
+grep -q 'claude-orchestrator imageTag latest isn' "${work}/out" ||
+    { echo "FAIL: the commented out app wasn't restored and checked" >&2; sed 's/^/    /' "${work}/out" >&2; failures=$((failures + 1)); }
+
+# Docker Hub: a stand-in serving only the 0.7.0 tag
+hub="${work}/hub"
+mkdir -p "${hub}/tags"
+echo '{}' > "${hub}/tags/0.7.0"
+port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+python3 -I -m http.server --bind 127.0.0.1 --directory "${hub}" "${port}" > "${work}/server.log" 2>&1 &
+server_pid=$!
+for _ in $(seq 50); do
+    curl -s -o /dev/null "http://127.0.0.1:${port}/" && break
+    sleep 0.1
+done
+export DOCKER_HUB_TAGS="http://127.0.0.1:${port}/tags"
+expect pass "a tag published on Docker Hub" "${local_apps}" "${target_apps}"
+expect fail "a tag not yet published on Docker Hub" "$(apps new1.yaml 0.8.0)" "$(apps new2.yaml 0.8.0)"
+
+if [[ "${failures}" -gt 0 ]]; then
+    echo "${failures} ci-orchestrator-image.sh test(s) failed" >&2
+    exit 1
+fi
+echo "ci-orchestrator-image.sh tests passed"
