@@ -336,10 +336,28 @@ spec:
           # GitHub alert contact point below
           github-alerts-app:
             private-key: ${GITHUB_CLAUDE_MON_APP_PRIVATE_KEY}
+          # The Claude agent's Grafana Viewer token, which the chart's serviceAccountTokens below makes and its
+          # PushSecret writes to Vault, at apps/grafana/claude-grafana-viewer-token. Not written by deploy-apps.sh,
+          # which gives this namespace's Vault role create, update and read on that one path, see mac-k8s's
+          # deploy-apps.sh. The claude-* apps read it with external: true
+          claude-grafana-viewer-token:
+            pushed: true
         releases:
           - name: grafana
             chart: ./grafana/grafana
             values:
+              # The Claude agent's Grafana Viewer token, made by the chart's hook Job and CronJob, every 30m, which create
+              # the claude-agent service account and replace a missing or revoked token, and written to Vault by its
+              # PushSecret, for the claude-* apps' claude-grafana-viewer-token, see the observability repository's
+              # grafana/README.md. No token to make by hand, #330. bin/ci-apps.sh checks the claude-* apps read it
+              serviceAccountTokens:
+                enabled: true
+                accounts:
+                  - name: claude-agent
+                    role: Viewer
+                    secretName: claude-grafana-viewer-token
+                    secretKey: GRAFANA_SERVICE_ACCOUNT_TOKEN
+                    remoteKey: apps/grafana/claude-grafana-viewer-token
               # Sends this cluster's alerts to this repository as repository_dispatch events, which its
               # .github/workflows/alerts.yaml turns into issues for the Claude agent, see the observability
               # repository's grafana/README.md and mac-k8s's alerts/README.md. The token is the pc-dae-claude-mon App's,
@@ -653,11 +671,13 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
-          # your bash profile
-          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+          # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
+          # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
+          # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
+          # made it. Its key, GRAFANA_SERVICE_ACCOUNT_TOKEN, is the environment variable mcp-grafana reads,
+          # runner.envFromSecrets passes it as is. The Secret is named after the path's basename
+          apps/grafana/claude-grafana-viewer-token:
+            external: true
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -746,11 +766,13 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
-          # your bash profile
-          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+          # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
+          # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
+          # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
+          # made it. Its key, GRAFANA_SERVICE_ACCOUNT_TOKEN, is the environment variable mcp-grafana reads,
+          # runner.envFromSecrets passes it as is. The Secret is named after the path's basename
+          apps/grafana/claude-grafana-viewer-token:
+            external: true
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -839,11 +861,13 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
-          # your bash profile
-          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+          # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
+          # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
+          # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
+          # made it. Its key, GRAFANA_SERVICE_ACCOUNT_TOKEN, is the environment variable mcp-grafana reads,
+          # runner.envFromSecrets passes it as is. The Secret is named after the path's basename
+          apps/grafana/claude-grafana-viewer-token:
+            external: true
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -932,11 +956,13 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
-          # A Grafana service account's token, with the Viewer role, for the agent's read-only Grafana MCP server, see
-          # the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. Set CLAUDE_GRAFANA_VIEWER_TOKEN in
-          # your bash profile
-          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}
+          # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
+          # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
+          # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
+          # made it. Its key, GRAFANA_SERVICE_ACCOUNT_TOKEN, is the environment variable mcp-grafana reads,
+          # runner.envFromSecrets passes it as is. The Secret is named after the path's basename
+          apps/grafana/claude-grafana-viewer-token:
+            external: true
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}

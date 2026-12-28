@@ -12,7 +12,8 @@
 # cluster that isn't kind without listener requests or with a listener CPU request over 100m, a BuildKit runner set on a
 # cluster that isn't kind without a BuildKit CPU limit or with one over 2 CPUs, a runner set on any cluster that
 # prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a Claude agent
-# runner set without the Grafana Viewer token, CLAUDE_AGENT_GRAFANA_URL, the CA for Grafana's ingress, on a kind cluster
+# runner set without the Grafana Viewer token, read from Vault where the cluster's grafana app pushes it, a Viewer
+# token in a { pushed: true } secret, with a mac-k8s that doesn't know that marker, CLAUDE_AGENT_GRAFANA_URL, the CA for Grafana's ingress, on a kind cluster
 # targetReader, with the target cluster's Grafana, or with its own Grafana's ingress without runner.hostAliases for it,
 # or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces, an EKS config
 # naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one other than local on a kind cluster, or other than its Claude agent runner sets' prefix on a cluster that isn't kind,
@@ -121,11 +122,48 @@ $2
 APP
 }
 
+# The grafana app a cluster with Claude agent runner sets has: it makes the agent's Grafana Viewer token and pushes it
+# to Vault, at apps/grafana/claude-grafana-viewer-token, which the runner sets read with { external: true }, #330
+PUSHED_GRAFANA_APP='name: grafana
+namespace: grafana
+source:
+  sourceGitServer: github.com
+  sourceGitHubOrg: example
+  sourceGitHubRepo: observability
+secrets:
+  claude-grafana-viewer-token: { pushed: true }
+releases:
+  - name: grafana
+    chart: ./grafana/grafana
+    values:
+      serviceAccountTokens:
+        enabled: true
+        accounts:
+          - name: claude-agent
+            role: Viewer
+            secretName: claude-grafana-viewer-token
+            secretKey: GRAFANA_SERVICE_ACCOUNT_TOKEN
+            remoteKey: apps/grafana/claude-grafana-viewer-token
+      alerting:
+        github:
+          enabled: true
+        rules:
+          enabled: true
+      grafana:
+        persistence:
+          enabled: true'
+
 # app <app arguments>: app_raw's runner set with runner.env.printLogToStdout "0", which every cluster's runner sets
-# need, unless its values already set it
+# need, unless its values already set it, and for a claude-* app the grafana app, PUSHED_GRAFANA, PUSHED_GRAFANA_APP
+# by default, none when it is empty
 function app() {
     app_raw "$@" | yq 'with(.spec.defaultValues.apps[].releases[] | select(.chart == "./local-cluster/apps/arc-runners/chart") |
-        .values | select((.runner.env // {}) | has("printLogToStdout") | not); .runner.env.printLogToStdout = "0")'
+        .values | select((.runner.env // {}) | has("printLogToStdout") | not); .runner.env.printLogToStdout = "0")' |
+        if [[ "$1" == claude-* && -n "${PUSHED_GRAFANA-${PUSHED_GRAFANA_APP}}" ]]; then
+            GRAFANA="${PUSHED_GRAFANA-${PUSHED_GRAFANA_APP}}" yq '.spec.defaultValues.apps += [env(GRAFANA)]'
+        else
+            cat
+        fi
 }
 
 BUILDKIT='              runner:
@@ -205,9 +243,7 @@ RESOURCES='              runner:
                     cpu: "4"
                     memory: 8Gi'
 # A kind cluster's Claude agent runner set: Grafana's Viewer token and ingress, the local CA, and the target reader
-# shellcheck disable=SC2016 # Flux's variable, substituted by deploy-apps.sh, not the shell
-GRAFANA_SECRET='          claude-grafana-viewer-token:
-            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}'
+GRAFANA_SECRET='          apps/grafana/claude-grafana-viewer-token: { external: true }'
 CLAUDE_ENV_FROM='                envFromSecrets:
                   - claude-grafana-viewer-token'
 GRAFANA_URL='                  - name: CLAUDE_AGENT_GRAFANA_URL
@@ -362,10 +398,55 @@ ${TARGET_READER}" | cluster eks-target-reader "" false)"
 # Every Claude agent runner set has Grafana and the target's read-only access
 expect fail "a Claude agent runner set without the claude-grafana-viewer-token secret" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app claude-example "${KIND_CLAUDE}" | cluster claude-no-grafana-secret)"
-expect fail "a Claude agent runner set whose Grafana token isn't from an environment variable" \
+# shellcheck disable=SC2016 # Flux's variable, substituted by deploy-apps.sh, not the shell
+expect fail "a Claude agent runner set whose Grafana token is from an environment variable, not the grafana app's" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET/\$\{CLAUDE_GRAFANA_VIEWER_TOKEN\}/glsa_example}" |
-        cluster claude-literal-grafana-token)"
+    "$(app claude-example "${KIND_CLAUDE}" '          claude-grafana-viewer-token:
+            GRAFANA_SERVICE_ACCOUNT_TOKEN: ${CLAUDE_GRAFANA_VIEWER_TOKEN}' | cluster claude-env-grafana-token)"
+expect fail "a Claude agent runner set whose Grafana token isn't { external: true }" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET/external/pushed}" |
+        cluster claude-not-external-grafana-token)"
+expect fail "a Claude agent runner set whose Grafana token no grafana app pushes" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(PUSHED_GRAFANA='' app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" |
+        cluster claude-no-grafana-app)"
+if ! grep -q "reads its Grafana token from Vault at apps/grafana/claude-grafana-viewer-token, which no grafana" \
+    "${work}/output"; then
+    echo "FAIL: a Claude agent runner set whose Grafana token no grafana app pushes: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a Claude agent runner set whose grafana app pushes its token to another path" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(PUSHED_GRAFANA="${PUSHED_GRAFANA_APP/remoteKey: apps\/grafana\//remoteKey: apps/grafana/other-}" \
+        app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-grafana-other-path)"
+expect fail "a Claude agent runner set whose grafana app's token secret isn't { pushed: true }" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(PUSHED_GRAFANA="${PUSHED_GRAFANA_APP/\{ pushed: true \}/\{ external: true \}}" \
+        app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-grafana-not-pushed)"
+expect fail "a Claude agent runner set whose grafana app's token isn't a Viewer's" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(PUSHED_GRAFANA="${PUSHED_GRAFANA_APP/role: Viewer/role: Editor}" \
+        app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-grafana-editor)"
+expect fail "a Claude agent runner set whose grafana app has serviceAccountTokens off" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(PUSHED_GRAFANA="${PUSHED_GRAFANA_APP/enabled: true
+        accounts/enabled: false
+        accounts}" app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-grafana-tokens-off)"
+# A { pushed: true } secret needs a mac-k8s whose deploy-apps.sh and apps ResourceSet know the marker, mac-k8s#179
+mkdir -p "${work}/mac-k8s-old/bin" "${work}/mac-k8s-old/local-cluster/resourcesets" "${work}/mac-k8s-new/bin" \
+    "${work}/mac-k8s-new/local-cluster/resourcesets"
+echo 'external' > "${work}/mac-k8s-old/bin/deploy-apps.sh"
+echo 'external' > "${work}/mac-k8s-old/local-cluster/resourcesets/apps.yaml"
+echo 'external pushed' > "${work}/mac-k8s-new/bin/deploy-apps.sh"
+echo 'external pushed' > "${work}/mac-k8s-new/local-cluster/resourcesets/apps.yaml"
+PUSHED_APPS="$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-pushed-mac-k8s)"
+expect pass "a pushed secret with a mac-k8s that knows the marker" env MAC_K8S_DIR="${work}/mac-k8s-new" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${PUSHED_APPS}"
+expect fail "a pushed secret with a mac-k8s that doesn't know the marker" env MAC_K8S_DIR="${work}/mac-k8s-old" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${PUSHED_APPS}"
+if ! grep -q "doesn't know the marker, see pc-dae-gitops/mac-k8s#179" "${work}/output"; then
+    echo "FAIL: a pushed secret with a mac-k8s that doesn't know the marker: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
 expect fail "a Claude agent runner set without claude-grafana-viewer-token in runner.envFromSecrets" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "${KIND_CLAUDE/${CLAUDE_ENV_FROM}/}" "${GRAFANA_SECRET}" | cluster claude-no-env-from)"
