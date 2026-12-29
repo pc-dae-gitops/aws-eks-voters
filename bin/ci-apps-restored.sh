@@ -260,7 +260,7 @@ for apps in "${apps_files[@]}"; do
             select(.name == "grafana" or .name == "otel")] | length' "${apps}")" != "0" ]]; then
             echo "=== ${apps}: the grafana and otel apps"
             cp "${apps}" "${restored}"
-            if ! CI_APPS_WORK_DIR="${work}/${name}-render" "${ROOT_DIR}/bin/ci-apps.sh" "${restored}" > /dev/null; then
+            if ! CI_APPS_REPO="${ROOT_DIR}" CI_APPS_WORK_DIR="${work}/${name}-render" "${ROOT_DIR}/bin/ci-apps.sh" "${restored}" > /dev/null; then
                 fail "${apps}: bin/ci-apps.sh on the apps"
             fi
             grafana "${restored}" "${work}/${name}/flux/cluster-config.yaml" "${work}/${name}-render"
@@ -279,7 +279,7 @@ for apps in "${apps_files[@]}"; do
         (.data.claudeMonAppInstallId | select(. == \"\")) = \"${TEST_INSTALL_ID}\"" \
         "${work}/${name}/flux/cluster-config.yaml"
     checked=$((checked + 1))
-    if ! CI_APPS_WORK_DIR="${work}/${name}-render" "${ROOT_DIR}/bin/ci-apps.sh" "${policy_only[@]}" "${restored}"; then
+    if ! CI_APPS_REPO="${ROOT_DIR}" CI_APPS_WORK_DIR="${work}/${name}-render" "${ROOT_DIR}/bin/ci-apps.sh" "${policy_only[@]}" "${restored}"; then
         fail "${apps}: bin/ci-apps.sh on the restored apps"
     fi
     if [[ ${#policy_only[@]} -eq 0 ]]; then

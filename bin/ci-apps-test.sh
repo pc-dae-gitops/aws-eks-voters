@@ -55,6 +55,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." &>/dev/null && pwd)"
+# The copies of the repository's apps.yaml files outside it check their deploy scripts here, see bin/ci-apps.sh
+export CI_APPS_REPO="${ROOT_DIR}"
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
@@ -437,7 +439,8 @@ mkdir -p "${work}/mac-k8s-old/bin" "${work}/mac-k8s-old/local-cluster/resourcese
     "${work}/mac-k8s-new/local-cluster/resourcesets"
 echo 'external' > "${work}/mac-k8s-old/bin/deploy-apps.sh"
 echo 'external' > "${work}/mac-k8s-old/local-cluster/resourcesets/apps.yaml"
-echo 'external pushed' > "${work}/mac-k8s-new/bin/deploy-apps.sh"
+# A current deploy-apps.sh, which knows { pushed: true } and runs the apps' deploy scripts
+echo 'external pushed preScript postScript' > "${work}/mac-k8s-new/bin/deploy-apps.sh"
 echo 'external pushed' > "${work}/mac-k8s-new/local-cluster/resourcesets/apps.yaml"
 PUSHED_APPS="$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" | cluster claude-pushed-mac-k8s)"
 expect pass "a pushed secret with a mac-k8s that knows the marker" env MAC_K8S_DIR="${work}/mac-k8s-new" \
@@ -1592,8 +1595,11 @@ a deploy script that isn't executable|{postScript: bin/apps/plain.sh}
 a deploy script that fails shellcheck|{postScript: bin/apps/bad.sh}
 CASES
 app example "" | yq '.spec.defaultValues.apps[0].deploy.postScript = "bin/apps/post.sh"' > "${work}/hooks-no-git.yaml"
-expect fail "deploy scripts in an apps.yaml outside a git repository" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "${work}/hooks-no-git.yaml"
+app example "" | yq '.spec.defaultValues.apps[0].deploy.postScript = "bin/apps/grafana-post.sh"' > "${work}/hooks-no-git-repo.yaml"
+expect fail "deploy scripts in an apps.yaml outside a git repository" env -u CI_APPS_REPO \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${work}/hooks-no-git.yaml"
+expect pass "deploy scripts in an apps.yaml copied from the repository, with CI_APPS_REPO" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${work}/hooks-no-git-repo.yaml"
 
 # bin/ci-runner-scale-sets.sh: the repository's scale set names are unique and every kind one has an aws- one, the
 # same name in two clusters, a kind scale set without an aws- one, or a runner set without a name, fail

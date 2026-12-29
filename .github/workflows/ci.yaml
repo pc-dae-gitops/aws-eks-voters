@@ -56,6 +56,8 @@ jobs:
           # bin/ci-orchestrator-image.sh compares the claude-orchestrator pin with the base's
           fetch-depth: 0
       - run: bin/ci-apps.sh
+      # The apps' deploy scripts' tests, bin/apps/
+      - run: bin/ci-grafana-post-test.sh
       # The apps a cluster has commented out, e.g. target-cluster's, restored, and the grafana app's GitHub alerting
       - run: bin/ci-apps-restored.sh
       # Every runner scale set name is registered by one cluster only, e.g. the kind cluster's claude-* and the EKS
@@ -130,6 +132,8 @@ jobs:
         run: bin/ci-local-memory-test.sh
       - name: Test bin/ci-orchestrator-merge.sh
         run: bin/ci-orchestrator-merge-test.sh
+      - name: Test bin/apps/grafana-post.sh
+        run: bin/ci-grafana-post-test.sh
       - name: Test bin/ci-orchestrator-image.sh
         run: bin/ci-orchestrator-image-test.sh
       - name: Test bin/ci-orchestrator-config.sh

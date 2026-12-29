@@ -174,7 +174,8 @@
 # Needs helm, yq, jq, python3 and git, installs kubeconform with bin/ci-tools.sh. Clones mac-k8s at MAC_K8S_REF, default
 # main, unless MAC_K8S_DIR is set to a clone, and the apps' source repositories, which must be public, unless
 # SOURCE_REPOS_DIR is set to a folder with clones at <org>/<repository>/<branch>. CI_APPS_WORK_DIR, when set, keeps the
-# rendered charts there, in <app>-<release>/.
+# rendered charts there, in <app>-<release>/. CI_APPS_REPO, when set, is the repository whose deploy scripts an apps.yaml
+# outside a git repository names, e.g. a copy of a cluster's.
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
@@ -623,9 +624,14 @@ $(yq '.spec.defaultValues.apps // [] | .[] | select((.deploy | kind) == "map") |
             "${bad//$'\n'/, }"
         return
     fi
+    # A copy of a cluster's apps.yaml outside the repository, e.g. bin/ci-apps-restored.sh's, checks its scripts in
+    # CI_APPS_REPO, the repository it was copied from
     if ! repo="$(git -C "$(dirname "${apps}")" rev-parse --show-toplevel 2> /dev/null)"; then
-        fail "${apps}: has deploy scripts but isn't in a git repository, deploy-apps.sh only runs tracked files"
-        return
+        if [[ -z "${CI_APPS_REPO:-}" ]] || ! repo="$(git -C "${CI_APPS_REPO}" rev-parse --show-toplevel 2> /dev/null)"
+        then
+            fail "${apps}: has deploy scripts but isn't in a git repository, deploy-apps.sh only runs tracked files"
+            return
+        fi
     fi
     hooks="$(yq '.spec.defaultValues.apps // [] | .[] | select(.deploy != null) | .name as $n | .deploy |
         to_entries | .[] | $n + " " + .key + " " + .value' "${apps}")"
