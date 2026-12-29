@@ -318,6 +318,10 @@ spec:
 
       - name: grafana
         namespace: grafana
+        deploy:
+          # Deletes a pushed secret's Vault entry External Secrets didn't write, e.g. the { pushed: true } marker an
+          # older deploy-apps.sh wrote, so the PushSecret can write the claude-* runners' Grafana token, #397
+          postScript: bin/apps/grafana-post.sh
         source:
           sourceGitServer: github.com
           sourceGitHubOrg: pc-dae
