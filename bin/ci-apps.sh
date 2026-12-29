@@ -166,6 +166,11 @@
 #  - Every other chart release of an app with no sourceGitHubRepo, whose GitRepository is mac-k8s's main, the apps
 #    ResourceSet's default source, e.g. the claude-orchestrator, consul and arc-controller apps: rendered in the same
 #    way against the mac-k8s clone, MAC_K8S_REF or MAC_K8S_DIR, and the chart must exist there.
+#  - An app's deploy settings, the pre-deploy and post-deploy scripts mac-k8s's deploy-apps.sh runs, with Vault's root
+#    token, before and after it configures the app, pc-dae-gitops/mac-k8s#207: deploy is a map with only preScript and
+#    postScript, each a path relative to this repository's top level folder, under bin/apps/, so bin/ci-changes.sh
+#    runs these checks when one changes, without .. segments or whitespace, to a file tracked by git, with mode 100755,
+#    that passes shellcheck. When rendered, or with MAC_K8S_DIR set, mac-k8s's deploy-apps.sh knows deploy.preScript.
 # Needs helm, yq, jq, python3 and git, installs kubeconform with bin/ci-tools.sh. Clones mac-k8s at MAC_K8S_REF, default
 # main, unless MAC_K8S_DIR is set to a clone, and the apps' source repositories, which must be public, unless
 # SOURCE_REPOS_DIR is set to a folder with clones at <org>/<repository>/<branch>. CI_APPS_WORK_DIR, when set, keeps the
@@ -173,7 +178,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.25
+# Version: 1.26
 
 set -euo pipefail
 
@@ -593,6 +598,76 @@ function pushed_secrets() {
             fail "${apps}: an app has a { pushed: true } secret, but mac-k8s's ${file} at" \
                 "${MAC_K8S_DIR:-${MAC_K8S_REF}} doesn't know the marker, see pc-dae-gitops/mac-k8s#179"
     done
+}
+
+# deploy_hooks <apps.yaml>: an app's deploy.preScript and deploy.postScript, which mac-k8s's deploy-apps.sh runs with
+# Vault's root token before and after it configures the app, pc-dae-gitops/mac-k8s#207, follow the rules deploy-apps.sh
+# checks: deploy is a map with only those two keys, each a string path relative to the repository's top level folder,
+# without .. segments or whitespace, to a file tracked by git and executable. And this repository's: under bin/apps/, so
+# bin/ci-changes.sh runs these checks when a hook changes, executable in git's index, mode 100755, as CI's checkout and
+# a human's clone take the mode from there, and passing shellcheck. When rendered, or with MAC_K8S_DIR set, mac-k8s's
+# deploy-apps.sh knows the setting, as an older one would ignore it and the hook would never run
+function deploy_hooks() {
+    local apps="$1" bad repo hooks app kind script mode
+    yq --exit-status '[.spec.defaultValues.apps // [] | .[] | select(.deploy != null)] | length > 0' "${apps}" \
+        > /dev/null 2>&1 || return 0
+    # No variable before the kind test, yq 4.45 then tests the wrong node
+    bad="$(yq '.spec.defaultValues.apps // [] | .[] | select(.deploy != null) | select((.deploy | kind) != "map") |
+        .name + " deploy"' "${apps}")
+$(yq '.spec.defaultValues.apps // [] | .[] | select((.deploy | kind) == "map") | .name as $n | .deploy | to_entries |
+        .[] | select((.key != "preScript" and .key != "postScript") or (.value | tag) != "!!str") |
+        $n + " deploy." + .key' "${apps}")"
+    bad="$(grep -v '^$' <<< "${bad}" || true)"
+    if [[ -n "${bad}" ]]; then
+        fail "${apps}: invalid deploy settings, deploy may only have preScript and postScript, each a path:" \
+            "${bad//$'\n'/, }"
+        return
+    fi
+    if ! repo="$(git -C "$(dirname "${apps}")" rev-parse --show-toplevel 2> /dev/null)"; then
+        fail "${apps}: has deploy scripts but isn't in a git repository, deploy-apps.sh only runs tracked files"
+        return
+    fi
+    hooks="$(yq '.spec.defaultValues.apps // [] | .[] | select(.deploy != null) | .name as $n | .deploy |
+        to_entries | .[] | $n + " " + .key + " " + .value' "${apps}")"
+    while read -r app kind script; do
+        [[ -n "${app}" ]] || continue
+        if [[ -z "${script}" || "${script}" == /* || "/${script}/" == */../* || "/${script}/" == */./* ||
+            "${script}" =~ [[:space:]] ]]; then
+            fail "${apps}: ${app} deploy.${kind} \"${script}\" must be a path relative to the repository's top level" \
+                "folder, without . or .. segments or whitespace"
+            continue
+        fi
+        if [[ "${script}" != bin/apps/*.sh || "${script}" == bin/apps/*/* ]]; then
+            fail "${apps}: ${app} deploy.${kind} ${script} isn't a bin/apps/*.sh script, keep the apps' deploy scripts" \
+                "there, so bin/ci-changes.sh checks them when they change"
+            continue
+        fi
+        if [[ -L "${repo}/${script}" || ! -f "${repo}/${script}" ]]; then
+            fail "${apps}: ${app} deploy.${kind} ${script} isn't a file in ${repo}"
+            continue
+        fi
+        mode="$(git -C "${repo}" ls-files --stage -- "${script}" | cut -d' ' -f1)"
+        if [[ -z "${mode}" ]]; then
+            fail "${apps}: ${app} deploy.${kind} ${script} isn't tracked by git, deploy-apps.sh refuses it"
+            continue
+        fi
+        if [[ "${mode}" != "100755" || ! -x "${repo}/${script}" ]]; then
+            fail "${apps}: ${app} deploy.${kind} ${script} isn't executable in git, mode ${mode}, deploy-apps.sh" \
+                "refuses it, run git update-index --chmod=+x ${script}"
+            continue
+        fi
+        if ! command -v shellcheck > /dev/null; then
+            "${ROOT_DIR}/bin/ci-tools.sh" shellcheck > /dev/null
+            PATH="${HOME}/.local/bin:${PATH}"
+        fi
+        shellcheck -x "${repo}/${script}" >&2 ||
+            fail "${apps}: ${app} deploy.${kind} ${script} doesn't pass shellcheck"
+    done <<< "${hooks}"
+    [[ "${render}" == "true" || -n "${MAC_K8S_DIR:-}" ]] || return 0
+    [[ -f "$(mac_k8s)/bin/deploy-apps.sh" ]] || return 0
+    grep -q 'preScript' "$(mac_k8s)/bin/deploy-apps.sh" ||
+        fail "${apps}: an app has deploy scripts, but mac-k8s's bin/deploy-apps.sh at ${MAC_K8S_DIR:-${MAC_K8S_REF}}" \
+            "doesn't run them, see pc-dae-gitops/mac-k8s#207"
 }
 
 # session_store <apps.yaml> <cluster-config.yaml>: the claude-orchestrator app, at most one in a cluster, its
@@ -1787,6 +1862,7 @@ for apps in "${apps_files[@]}"; do
         continue
     fi
     policy "${apps}"
+    deploy_hooks "${apps}"
     otel_gateway_memory "${apps}"
     otel_gateway_pprof "${apps}"
     mimir_memory "${apps}"

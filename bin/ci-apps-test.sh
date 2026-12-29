@@ -43,12 +43,14 @@
 # with no tempo app, an otel gateway release without targets.tempo.enabled, a grafana release without
 # datasources.tempo.enabled, or their endpoint and URL not in a tempo app's namespace, a cluster-config
 # registry that isn't a host, a variable with no
-# value and a broken YAML file fail. And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
+# value and a broken YAML file fail. An app's deploy.preScript and deploy.postScript, pc-dae-gitops/mac-k8s#207, pass as
+# a tracked, executable bin/apps/*.sh that passes shellcheck, and fail when anything else, see the cases below.
+# And bin/ci-apps-restored.sh: the repository's commented out apps, and a sample
 # that restores with empty App IDs in its cluster-config, pass, and samples that aren't valid YAML once restored, or
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.24
+# Version: 1.25
 
 set -euo pipefail
 
@@ -1531,6 +1533,67 @@ expect fail "a traced voters app whose votersOtelEndpoint isn't the otel gateway
                   enabled: true' '                tempo:
                   enabled: true' tempo '          votersOtelEndpoint: http://collector.observability.svc:4318' |
         cluster tracing-endpoint)"
+
+# An app's deploy.preScript and deploy.postScript, which mac-k8s's deploy-apps.sh runs with Vault's root token,
+# pc-dae-gitops/mac-k8s#207: a tracked, executable bin/apps/*.sh that passes shellcheck passes, and a deploy that isn't a
+# map, another key, a value that isn't a string, an absolute, .. or whitespace path, one outside bin/apps/, a missing,
+# untracked or non-executable script, a symbolic link, one that fails shellcheck, an apps.yaml outside a git
+# repository, or a mac-k8s whose deploy-apps.sh doesn't run them, fail
+hooks_repo="${work}/hooks-repo"
+mkdir -p "${hooks_repo}/bin/apps"
+git -C "${hooks_repo}" init -q
+# shellcheck disable=SC2016 # the sample scripts' variables expand when they run, not here
+printf '#!/usr/bin/env bash\nset -euo pipefail\necho "post-deploy for ${appName:?}"\n' > "${hooks_repo}/bin/apps/post.sh"
+# shellcheck disable=SC2016 # an unquoted variable, which shellcheck reports in the sample script
+printf '#!/usr/bin/env bash\necho $UNQUOTED_VAR\n' > "${hooks_repo}/bin/apps/bad.sh"
+printf '#!/usr/bin/env bash\necho untracked\n' > "${hooks_repo}/bin/apps/untracked.sh"
+printf '#!/usr/bin/env bash\necho plain\n' > "${hooks_repo}/bin/apps/plain.sh"
+printf '#!/usr/bin/env bash\necho elsewhere\n' > "${hooks_repo}/bin/elsewhere.sh"
+chmod +x "${hooks_repo}/bin/apps/post.sh" "${hooks_repo}/bin/apps/bad.sh" "${hooks_repo}/bin/apps/untracked.sh" \
+    "${hooks_repo}/bin/elsewhere.sh"
+ln -s post.sh "${hooks_repo}/bin/apps/link.sh"
+git -C "${hooks_repo}" add bin/apps/post.sh bin/apps/bad.sh bin/apps/plain.sh bin/apps/link.sh bin/elsewhere.sh
+# hooks <cluster> <deploy YAML>: the example app with that deploy, in a cluster folder in hooks_repo, prints its path
+function hooks() {
+    app example "" | DEPLOY="$2" yq '.spec.defaultValues.apps[0].deploy = (strenv(DEPLOY) | from_yaml)' |
+        cluster "hooks-repo/$1"
+}
+expect pass "an app with tracked, executable pre and post deploy scripts" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(hooks hooks-pass '{preScript: bin/apps/post.sh, postScript: bin/apps/post.sh}')"
+mkdir -p "${work}/mac-k8s-hooks/bin"
+echo 'preScript postScript' > "${work}/mac-k8s-hooks/bin/deploy-apps.sh"
+expect pass "deploy scripts with a mac-k8s that runs them" env MAC_K8S_DIR="${work}/mac-k8s-hooks" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(hooks hooks-mac-k8s-new '{postScript: bin/apps/post.sh}')"
+expect fail "deploy scripts with a mac-k8s that doesn't run them" env MAC_K8S_DIR="${work}/mac-k8s-old" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(hooks hooks-mac-k8s-old '{postScript: bin/apps/post.sh}')"
+if ! grep -q "doesn't run them, see pc-dae-gitops/mac-k8s#207" "${work}/output"; then
+    echo "FAIL: deploy scripts with a mac-k8s that doesn't run them: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+n=0
+while IFS='|' read -r description deploy; do
+    n=$((n + 1))
+    expect fail "${description}" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(hooks "hooks-fail-${n}" "${deploy}")"
+done <<'CASES'
+a deploy that isn't a map|bin/apps/post.sh
+a deploy with another key|{preScript: bin/apps/post.sh, runScript: bin/apps/post.sh}
+a deploy script that isn't a string|{postScript: [bin/apps/post.sh]}
+an empty deploy script|{postScript: ""}
+an absolute deploy script path|{postScript: /bin/apps/post.sh}
+a deploy script path with ..|{postScript: bin/apps/../apps/post.sh}
+a deploy script path with whitespace|{postScript: "bin/apps/post .sh"}
+a deploy script outside bin/apps|{postScript: bin/elsewhere.sh}
+a deploy script in a folder under bin/apps|{postScript: bin/apps/sub/post.sh}
+a missing deploy script|{postScript: bin/apps/missing.sh}
+a deploy script that is a symbolic link|{postScript: bin/apps/link.sh}
+an untracked deploy script|{postScript: bin/apps/untracked.sh}
+a deploy script that isn't executable|{postScript: bin/apps/plain.sh}
+a deploy script that fails shellcheck|{postScript: bin/apps/bad.sh}
+CASES
+app example "" | yq '.spec.defaultValues.apps[0].deploy.postScript = "bin/apps/post.sh"' > "${work}/hooks-no-git.yaml"
+expect fail "deploy scripts in an apps.yaml outside a git repository" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "${work}/hooks-no-git.yaml"
 
 # bin/ci-runner-scale-sets.sh: the repository's scale set names are unique and every kind one has an aws- one, the
 # same name in two clusters, a kind scale set without an aws- one, or a runner set without a name, fail
