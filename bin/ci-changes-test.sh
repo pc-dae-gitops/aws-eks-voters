@@ -2,7 +2,7 @@
 
 # Tests bin/ci-changes.sh on commits in a scratch git repository, checking its output for each kind of change.
 # Usage: bin/ci-changes-test.sh
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
@@ -75,6 +75,11 @@ expect "${base}" "${head}" "$(outputs true true false false false)"
 base="${head}"
 head="$(commit local-cluster/flux/eks-config.yaml)"
 expect "${base}" "${head}" "$(outputs true true false false false)"
+
+# An app's deploy script, mac-k8s's deploy-apps.sh runs it, bin/ci-apps.sh checks it, pc-dae-gitops/mac-k8s#207
+base="${head}"
+head="$(commit bin/apps/grafana-post.sh)"
+expect "${base}" "${head}" "$(outputs false true false false false)"
 
 # YAML outside the cluster folders isn't the Flux configuration
 base="${head}"
