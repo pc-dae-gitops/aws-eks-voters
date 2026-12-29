@@ -37,7 +37,11 @@
 #    AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE and TARGET_KUBECONFIG in its runner container, and no AWS key in its
 #    environment.
 #  - Every Claude agent runner set, a claude-* app's arc-runners chart release, has the agent's read-only Grafana and
-#    target access: the claude-grafana-viewer-token secret, from an environment variable, in runner.envFromSecrets,
+#    target access: the claude-grafana-viewer-token secret in runner.envFromSecrets, read from Vault with
+#    { external: true } at the path the cluster's grafana app's serviceAccountTokens pushes a Viewer token to, a
+#    { pushed: true } secret of that app, so nobody makes the token by hand, #330, and, when an app has a
+#    { pushed: true } secret, when rendered or with MAC_K8S_DIR set, mac-k8s's deploy-apps.sh and apps ResourceSet know
+#    the marker, pc-dae-gitops/mac-k8s#179,
 #    CLAUDE_AGENT_GRAFANA_URL in runner.extraEnv, and with an https URL customCA.enabled and
 #    CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster
 #    targetReader.enabled, on a cluster that isn't kind AWS_REGION, as EKS Pod Identity doesn't set it, and its
@@ -469,8 +473,11 @@ function target_reader() {
 
 # claude_access <apps.yaml> <cluster-config.yaml>: every Claude agent runner set, an arc-runners chart release of a
 # claude-* app, has Grafana and the target's read-only access, see the claude-* apps' comments in the apps.yaml files:
-# the claude-grafana-viewer-token secret, from an environment variable, in runner.envFromSecrets, and
-# CLAUDE_AGENT_GRAFANA_URL, an http(s) URL, in runner.extraEnv; with an https URL, customCA.enabled and
+# the claude-grafana-viewer-token secret in runner.envFromSecrets, read from Vault with { external: true } at the
+# remoteKey of a grafana chart release's serviceAccountTokens account in the same cluster, which makes the token, a
+# Viewer account with secretName claude-grafana-viewer-token and secretKey GRAFANA_SERVICE_ACCOUNT_TOKEN, whose remoteKey
+# is apps/<grafana app>/<secret> and that app's secret is { pushed: true }, the one path mac-k8s's deploy-apps.sh lets it
+# write, #330, and CLAUDE_AGENT_GRAFANA_URL, an http(s) URL, in runner.extraEnv; with an https URL, customCA.enabled and
 # CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster,
 # targetReader.enabled, and a Grafana URL that isn't the target cluster's, under targetDnsSuffix: the kind cluster's
 # agents triage its own Grafana's alerts, and the target may not exist, #283, and when it is the cluster's own ingress,
@@ -481,7 +488,16 @@ function target_reader() {
 # beside the cluster's folder, when it exists, which names no namespace without a claude-* app
 function claude_access() {
     local apps="$1" kind eks_config namespaces release namespace secret env_from url ca_file custom_ca target_reader
-    local region ns target_dns dns aliases host
+    local region ns target_dns dns aliases host pushed
+    # The Vault paths the cluster's Grafana pushes a Claude agent Viewer token to, one per line
+    # shellcheck disable=SC2016 # $app and $values are yq variables
+    pushed="$(CHART="${GRAFANA_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
+        .values.serviceAccountTokens // {} | select((.enabled // false | tostring) == "true") | .accounts // [] | .[] |
+        select(.secretName == "claude-grafana-viewer-token" and .secretKey == "GRAFANA_SERVICE_ACCOUNT_TOKEN" and
+            .role == "Viewer") | .remoteKey // "" | tostring | select(test("^apps/[^/]+/[^/]+$")) |
+        (split("/") | .[2]) as $secret | select((split("/") | .[1]) == $app.name and
+            ($app.secrets // {} | .[$secret].pushed // false | tostring) == "true")' "${apps}")"
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
     target_dns="$(yq -r '.data.targetDnsSuffix // ""' "$2")"
     dns="$(yq -r '.data.dnsSuffix // ""' "$2")"
@@ -494,9 +510,15 @@ function claude_access() {
     # Unit separated, as a tab IFS would merge the empty fields
     while IFS=$'\037' read -r release namespace secret env_from url ca_file custom_ca target_reader region aliases; do
         [[ -n "${release}" ]] || continue
-        [[ "${secret}" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}$ ]] ||
-            fail "${apps}: ${release} has no claude-grafana-viewer-token secret with GRAFANA_SERVICE_ACCOUNT_TOKEN from an" \
-                "environment variable, e.g. \${CLAUDE_GRAFANA_VIEWER_TOKEN}, the agent's Grafana MCP server needs it"
+        if [[ -z "${secret}" ]]; then
+            fail "${apps}: ${release} has no claude-grafana-viewer-token secret read from Vault with { external: true }," \
+                "e.g. apps/grafana/claude-grafana-viewer-token: { external: true }, the agent's Grafana MCP server needs it"
+        elif ! grep -qxF "${secret}" <<<"${pushed}"; then
+            fail "${apps}: ${release} reads its Grafana token from Vault at ${secret}, which no grafana chart release in" \
+                "${apps} pushes: give the grafana app the secret { pushed: true } and a serviceAccountTokens account," \
+                "role Viewer, secretName claude-grafana-viewer-token, secretKey GRAFANA_SERVICE_ACCOUNT_TOKEN, with" \
+                "remoteKey ${secret}, apps/<grafana app>/<pushed secret>"
+        fi
         [[ "${env_from}" == "true" ]] ||
             fail "${apps}: ${release} doesn't have claude-grafana-viewer-token in runner.envFromSecrets"
         if [[ ! "${url}" =~ ^https?://[^[:space:]/]+ ]]; then
@@ -537,7 +559,8 @@ function claude_access() {
         .spec.defaultValues.apps // [] | .[] | select(.name | test("^claude-")) | . as $app | .releases // [] | .[] |
         select(.chart == strenv(CHART)) | .values as $values | ($values.runner.extraEnv // []) as $env |
         [$app.name + ", release " + .name, $app.namespace,
-            ($app.secrets["claude-grafana-viewer-token"].GRAFANA_SERVICE_ACCOUNT_TOKEN // "" | tostring),
+            ([$app.secrets // {} | to_entries | .[] | select((.key | split("/") | .[-1]) == "claude-grafana-viewer-token" and
+                (.value.external // false | tostring) == "true") | .key] | .[0] // ""),
             ([$values.runner.envFromSecrets // [] | .[] | select(. == "claude-grafana-viewer-token")] | length > 0),
             ([$env[] | select(.name == "CLAUDE_AGENT_GRAFANA_URL") | .value // ""] | .[0] // "" | tostring),
             ([$env[] | select(.name == "CLAUDE_AGENT_GRAFANA_CA_FILE") | .value // ""] | .[0] // "" | tostring),
@@ -551,6 +574,24 @@ function claude_access() {
         NS="${ns}" yq --exit-status '[.spec.defaultValues.apps // [] | .[] | select((.name | test("^claude-")) and
             .namespace == strenv(NS))] | length > 0' "${apps}" > /dev/null ||
             fail "${eks_config}: claude_agent_namespaces names ${ns}, which isn't a claude-* app's namespace in ${apps}"
+    done
+}
+
+# pushed_secrets <apps.yaml>: when an app has a { pushed: true } secret, e.g. the grafana app's Claude agent token, #330,
+# when rendered, or with MAC_K8S_DIR set, mac-k8s's deploy-apps.sh and apps ResourceSet know the marker: an older
+# deploy-apps.sh would write no policy for it, so the PushSecret is refused, and an older ResourceSet would render an
+# ExternalSecret for it, which never syncs and holds up the app's namespace, see pc-dae-gitops/mac-k8s#179
+function pushed_secrets() {
+    local apps="$1" file
+    yq --exit-status '[.spec.defaultValues.apps // [] | .[] | .secrets // {} | .[] |
+        select((.pushed // false | tostring) == "true")] | length > 0' "${apps}" > /dev/null || return 0
+    [[ "${render}" == "true" || -n "${MAC_K8S_DIR:-}" ]] || return 0
+    for file in bin/deploy-apps.sh local-cluster/resourcesets/apps.yaml; do
+        # A test's stand-in for mac-k8s may only have the charts it needs
+        [[ -f "$(mac_k8s)/${file}" ]] || continue
+        grep -q 'pushed' "$(mac_k8s)/${file}" ||
+            fail "${apps}: an app has a { pushed: true } secret, but mac-k8s's ${file} at" \
+                "${MAC_K8S_DIR:-${MAC_K8S_REF}} doesn't know the marker, see pc-dae-gitops/mac-k8s#179"
     done
 }
 
@@ -1757,6 +1798,7 @@ for apps in "${apps_files[@]}"; do
         cache "${apps}" "${cluster_config}"
         target_reader "${apps}" "${cluster_config}"
         claude_access "${apps}" "${cluster_config}"
+        pushed_secrets "${apps}"
         session_store "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
         stdout_log "${apps}"
