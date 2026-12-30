@@ -9,9 +9,10 @@
 #   workflows   .github/workflows, .github/actions, .github/actionlint.yaml and bin/ci-runs-on, the runs-on test
 #   markdown    Markdown files, or .markdownlint-cli2.yaml
 #   ci_scripts  bin/ci-*.sh
+#   envrc       .envrc, which bin/ci-envrc-test.sh checks puts mac-k8s's bin first on PATH
 # A change to the CI scripts or workflow runs every check.
 # Usage: bin/ci-changes.sh <base commit> [<head commit>]
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -39,3 +40,4 @@ echo "apps=$(check '^(((local-cluster|target-cluster)/(apps/inputs/apps|flux/clu
 echo "workflows=$(check '^(\.github/(workflows/|actions/|actionlint\.yaml$)|bin/ci-runs-on/)')"
 echo "markdown=$(check '(\.md|^\.markdownlint-cli2\.yaml)$')"
 echo "ci_scripts=${ci}"
+echo "envrc=$(check '^\.envrc$')"
