@@ -2,7 +2,7 @@
 
 # Tests bin/ci-changes.sh on commits in a scratch git repository, checking its output for each kind of change.
 # Usage: bin/ci-changes-test.sh
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -38,9 +38,10 @@ function expect() {
     fi
 }
 
-# outputs <yaml> <apps> <workflows> <markdown> <ci_scripts>
+# outputs <yaml> <apps> <workflows> <markdown> <ci_scripts> [<envrc>]: envrc defaults to ci_scripts, as a change to the CI
+# scripts runs every check
 function outputs() {
-    printf 'yaml=%s\napps=%s\nworkflows=%s\nmarkdown=%s\nci_scripts=%s' "$@"
+    printf 'yaml=%s\napps=%s\nworkflows=%s\nmarkdown=%s\nci_scripts=%s\nenvrc=%s' "$1" "$2" "$3" "$4" "$5" "${6:-$5}"
 }
 
 base="$(commit resources/CA.cer)"
@@ -94,6 +95,10 @@ base="${head}"
 head="$(commit bin/ci-runs-on/test.mjs)"
 expect "${base}" "${head}" "$(outputs false false true false false)"
 
+# .envrc, bin/ci-envrc-test.sh checks it puts mac-k8s's bin first on PATH, #397
+base="${head}"
+head="$(commit .envrc)"
+expect "${base}" "${head}" "$(outputs false false false false false true)"
 base="${head}"
 head="$(commit README.md)"
 expect "${base}" "${head}" "$(outputs false false false true false)"
