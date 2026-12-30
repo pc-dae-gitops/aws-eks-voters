@@ -792,6 +792,12 @@ spec:
       # may run a repository's scale set. They run here, not on the EKS cluster, while the EKS cluster's AWS account is
       # over budget and inaccessible, move them back to target-cluster's apps.yaml, with the Docker Hub runnerImage and
       # region aws, when it is available again.
+      # They don't set the arc-runners chart's targetReader, the EKS target cluster's kubeconfig and its AWS account's
+      # read-only credentials, #400: when the EKS cluster exists the repositories' CLAUDE_AGENT_RUNNER variables send
+      # their agents to its aws-claude-* scale sets, which read it in-cluster, and while it doesn't the Vault secrets
+      # aws-creds.sh writes don't exist, so the claude-target ExternalSecrets never synced. bin/ci-apps.sh still lets a
+      # kind cluster's claude-* app turn it on, e.g. to look at the EKS cluster from here while it is being created,
+      # with targetReader.enabled and vaultSecretsPrefix, see the mac-k8s README, then run deploy-apps.sh.
       # The runners can read the whole cluster, except secrets, and get the Claude Code OAuth token, which deploy-apps.sh
       # writes to this cluster's Vault from CLAUDE_CODE_OAUTH_TOKEN. They use claude-runner-sa, not arc-runner-sa, which
       # can read the app's Vault secrets.
@@ -921,12 +927,6 @@ spec:
                       - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
-              # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
-              # target's kubeconfig, which aws-creds.sh and eks-target.sh --finish write to Vault, mounted as files, see
-              # the arc-runners chart's targetReader. Plain kubectl still reads this cluster
-              targetReader:
-                enabled: true
-                vaultSecretsPrefix: ${vaultSecretsPrefix:=}
               # The Claude agent's session store, the claude-orchestrator app, so a run carries on its last run's
               # conversation, see the arc-runners chart's sessionStore. Until it answers, the agent starts a new one
               sessionStore:
@@ -1050,12 +1050,6 @@ spec:
                       - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
-              # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
-              # target's kubeconfig, which aws-creds.sh and eks-target.sh --finish write to Vault, mounted as files, see
-              # the arc-runners chart's targetReader. Plain kubectl still reads this cluster
-              targetReader:
-                enabled: true
-                vaultSecretsPrefix: ${vaultSecretsPrefix:=}
               # The Claude agent's session store, the claude-orchestrator app, so a run carries on its last run's
               # conversation, see the arc-runners chart's sessionStore. Until it answers, the agent starts a new one
               sessionStore:
@@ -1179,12 +1173,6 @@ spec:
                       - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
-              # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
-              # target's kubeconfig, which aws-creds.sh and eks-target.sh --finish write to Vault, mounted as files, see
-              # the arc-runners chart's targetReader. Plain kubectl still reads this cluster
-              targetReader:
-                enabled: true
-                vaultSecretsPrefix: ${vaultSecretsPrefix:=}
               # The Claude agent's session store, the claude-orchestrator app, so a run carries on its last run's
               # conversation, see the arc-runners chart's sessionStore. Until it answers, the agent starts a new one
               sessionStore:
@@ -1308,12 +1296,6 @@ spec:
                       - grafana.${dnsSuffix}
               clusterReader:
                 enabled: true
-              # Read-only access to the EKS target cluster and its AWS account: the read-only role's credentials and the
-              # target's kubeconfig, which aws-creds.sh and eks-target.sh --finish write to Vault, mounted as files, see
-              # the arc-runners chart's targetReader. Plain kubectl still reads this cluster
-              targetReader:
-                enabled: true
-                vaultSecretsPrefix: ${vaultSecretsPrefix:=}
               # The Claude agent's session store, the claude-orchestrator app, so a run carries on its last run's
               # conversation, see the arc-runners chart's sessionStore. Until it answers, the agent starts a new one
               sessionStore:

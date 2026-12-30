@@ -32,7 +32,9 @@
 #    and GOMODCACHE in its runner container.
 #  - Only the Claude agent runner sets, claude-* apps, on kind clusters may set targetReader.enabled, which mounts the
 #    EKS target cluster's kubeconfig and its AWS account's read-only credentials: on the EKS cluster the agent reads it
-#    in-cluster and gets the role through EKS Pod Identity, and no other runner set should have AWS credentials. When
+#    in-cluster and gets the role through EKS Pod Identity, and no other runner set should have AWS credentials. It is
+#    optional, the kind cluster's agents don't set it, #400, as its ExternalSecret never syncs while there is no EKS
+#    cluster, and when there is the agents run on it. When
 #    rendered, a release with targetReader has the claude-agent-target secret volume, mounted read only, and
 #    AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE and TARGET_KUBECONFIG in its runner container, and no AWS key in its
 #    environment.
@@ -43,8 +45,8 @@
 #    { pushed: true } secret, when rendered or with MAC_K8S_DIR set, mac-k8s's deploy-apps.sh and apps ResourceSet know
 #    the marker, pc-dae-gitops/mac-k8s#179,
 #    CLAUDE_AGENT_GRAFANA_URL in runner.extraEnv, and with an https URL customCA.enabled and
-#    CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster
-#    targetReader.enabled, on a cluster that isn't kind AWS_REGION, as EKS Pod Identity doesn't set it, and its
+#    CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a cluster that isn't kind
+#    AWS_REGION, as EKS Pod Identity doesn't set it, and its
 #    namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default local-cluster/flux/eks-config.yaml, which
 #    names no other namespace. When rendered, its runner container has CLAUDE_AGENT_GRAFANA_URL, the secret in its
 #    envFrom, and a mount at CLAUDE_AGENT_GRAFANA_CA_FILE.
@@ -179,7 +181,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.26
+# Version: 1.27
 
 set -euo pipefail
 
@@ -484,8 +486,7 @@ function target_reader() {
 # Viewer account with secretName claude-grafana-viewer-token and secretKey GRAFANA_SERVICE_ACCOUNT_TOKEN, whose remoteKey
 # is apps/<grafana app>/<secret> and that app's secret is { pushed: true }, the one path mac-k8s's deploy-apps.sh lets it
 # write, #330, and CLAUDE_AGENT_GRAFANA_URL, an http(s) URL, in runner.extraEnv; with an https URL, customCA.enabled and
-# CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster,
-# targetReader.enabled, and a Grafana URL that isn't the target cluster's, under targetDnsSuffix: the kind cluster's
+# CLAUDE_AGENT_GRAFANA_CA_FILE, as the ingresses' certificates are from the local CA. On a kind cluster, a Grafana URL that isn't the target cluster's, under targetDnsSuffix: the kind cluster's
 # agents triage its own Grafana's alerts, and the target may not exist, #283, and when it is the cluster's own ingress,
 # under dnsSuffix, a runner.hostAliases entry for its host with an IP, as the ingress domain resolves to the Mac's
 # loopback in the cluster's pods. On a cluster that isn't kind, AWS_REGION in runner.extraEnv, as EKS Pod Identity
@@ -493,7 +494,7 @@ function target_reader() {
 # local-cluster/flux/eks-config.yaml
 # beside the cluster's folder, when it exists, which names no namespace without a claude-* app
 function claude_access() {
-    local apps="$1" kind eks_config namespaces release namespace secret env_from url ca_file custom_ca target_reader
+    local apps="$1" kind eks_config namespaces release namespace secret env_from url ca_file custom_ca
     local region ns target_dns dns aliases host pushed
     # The Vault paths the cluster's Grafana pushes a Claude agent Viewer token to, one per line
     # shellcheck disable=SC2016 # $app and $values are yq variables
@@ -514,7 +515,7 @@ function claude_access() {
     fi
     # shellcheck disable=SC2016 # $app, $env and $values are yq variables
     # Unit separated, as a tab IFS would merge the empty fields
-    while IFS=$'\037' read -r release namespace secret env_from url ca_file custom_ca target_reader region aliases; do
+    while IFS=$'\037' read -r release namespace secret env_from url ca_file custom_ca region aliases; do
         [[ -n "${release}" ]] || continue
         if [[ -z "${secret}" ]]; then
             fail "${apps}: ${release} has no claude-grafana-viewer-token secret read from Vault with { external: true }," \
@@ -535,9 +536,6 @@ function claude_access() {
                 "CLAUDE_AGENT_GRAFANA_CA_FILE, its certificate is from the local CA, which the runner image doesn't trust"
         fi
         if [[ "${kind}" == "true" ]]; then
-            [[ "${target_reader}" == "true" ]] ||
-                fail "${apps}: ${release} doesn't set targetReader.enabled, the agent can't read the EKS target cluster" \
-                    "or its AWS account"
             # shellcheck disable=SC2016 # Flux's variable, substituted by deploy-apps.sh, not the shell
             if [[ "${url}" == *'${targetDnsSuffix'* || (-n "${target_dns}" && "${url}" == *"${target_dns}"*) ]]; then
                 fail "${apps}: ${release}'s CLAUDE_AGENT_GRAFANA_URL, ${url}, is the target cluster's Grafana, use this" \
@@ -570,7 +568,7 @@ function claude_access() {
             ([$values.runner.envFromSecrets // [] | .[] | select(. == "claude-grafana-viewer-token")] | length > 0),
             ([$env[] | select(.name == "CLAUDE_AGENT_GRAFANA_URL") | .value // ""] | .[0] // "" | tostring),
             ([$env[] | select(.name == "CLAUDE_AGENT_GRAFANA_CA_FILE") | .value // ""] | .[0] // "" | tostring),
-            ($values.customCA.enabled // false), ($values.targetReader.enabled // false),
+            ($values.customCA.enabled // false),
             ([$env[] | select(.name == "AWS_REGION") | .value // ""] | .[0] // "" | tostring),
             ([$values.runner.hostAliases // [] | .[] | select((.ip // "" | tostring) != "") | .hostnames // [] | .[]] |
                 join(" "))] | @tsv' "${apps}" |
