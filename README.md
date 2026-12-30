@@ -1,5 +1,5 @@
 > **Classification:** Internal
-> **Document Status:** Draft v0.10
+> **Document Status:** Draft v0.11
 > **Review Status:** Unreviewed AI output
 
 # Template for deploying K8s Cluster
@@ -67,6 +67,14 @@ The observability apps in `local-cluster/apps/inputs/apps.yaml` take their secre
 ```bash
 export GRAFANA_ADMIN_PASSWORD=...
 ```
+
+The observability is moving to New Relic, issue #405. Both clusters' `nr-agent` apps, the New Relic Kubernetes agent, and the voters apps' New Relic APM Java agent, `votersNewRelic`, send to the New Relic account whose ingest license key is `NEWRELIC_LICENSE_KEY`. `deploy-apps.sh` writes it to Vault, as the `newrelic-key` secret of the `nr-agent` and `voters` apps.
+
+```bash
+export NEWRELIC_LICENSE_KEY=...
+```
+
+New Relic's alerts reach this repository's alerts workflow as `repository_dispatch` events, as Grafana's do, see pc-dae/observability's `newrelic/terraform/README.md`. New Relic keeps the token in its webhook destination and can't refresh a GitHub App's installation token, so it needs a fine-grained personal access token, not a classic one, with only this repository selected and the Repository permission **Contents: read and write**, which `POST /repos/{owner}/{repo}/dispatches` needs, plus the **Metadata: read** that GitHub adds. Set its expiry as your policy allows and rotate it before it expires. The Grafana, Mimir, Loki and otel apps stay until New Relic's alert conditions use nr-agent's data and the Claude agents can query New Relic.
 
 The Claude agent's apps take theirs from environment variables too: `CLAUDE_CODE_OAUTH_TOKEN` and, for both clusters' Claude orchestration servers, its GitHub App's ID and private key, see [EKS](#eks). `deploy-apps.sh` fails while one isn't set.
 
@@ -380,7 +388,7 @@ Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`,
 | AI Platform | Claude Code, through the Claude agent's GitHub Actions workflow |
 | Human Accountable | Paul Carlton |
 | Date of Generation | 23 December 2026, updated 30 December 2026 |
-| Document Status | Draft v0.10 |
+| Document Status | Draft v0.11 |
 | Review Status | Unreviewed AI output |
 | Classification | Internal |
 | Intended Audience and Distribution Scope | The maintainers of pc-dae-gitops/aws-eks-voters and its related repositories |
@@ -402,4 +410,5 @@ Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`,
 | IDR-010 | Issue #321, "Turn on tracing", raised from pc-dae-voters/voters#45, and pc-dae-voters/voters' `deploy/tracing`; pc-dae/observability's `tempo` chart, its `tempo/README.md`, and its otel gateway and grafana charts' traces settings | Conversation; Source code | pc-dae-gitops/aws-eks-voters, the Claude agent for Paul Carlton; pc-dae-voters/voters; pc-dae/observability | 28 December 2026 | Internal | The tempo app, the tracing settings and their defaults |
 | IDR-011 | Issue #382, the `release-grafana` alert, Paul Carlton's comment asking for pre-deploy and post-deploy scripts, pc-dae-gitops/mac-k8s#207 and pull request pc-dae-gitops/mac-k8s#210, mac-k8s's `bin/deploy-apps.sh` | Conversation | pc-dae-gitops/aws-eks-voters and pc-dae-gitops/mac-k8s, Paul Carlton and the Claude agent | 29 December 2026 | Internal | The apps' `deploy` settings, the rules `deploy-apps.sh` applies to them, and the checks `bin/ci-apps.sh` adds |
 | IDR-012 | Issue #400, "Monitoring of external secrets", the kind cluster's `claude-target` ExternalSecrets, mac-k8s's arc-runners chart `targetReader` and README, pc-dae-gitops/mac-k8s#219 and pc-dae/observability#68 | Conversation; Source code | pc-dae-gitops/aws-eks-voters, Paul Carlton; pc-dae-gitops/mac-k8s; pc-dae/observability | 30 December 2026 | Internal | Why the `claude-target` ExternalSecrets never synced, why the kind cluster's agents no longer need them, and the alert that now watches ExternalSecrets |
+| IDR-013 | Issue #405, "Switch to New Relic", pc-dae/observability's `newrelic/README.md`, `newrelic/terraform/README.md` and `newrelic/nr-agent` chart, and pc-dae-voters/voters' `deploy/tracing` and README's Tracing section | Conversation; Source code | pc-dae-gitops/aws-eks-voters, Paul Carlton; pc-dae/observability; pc-dae-voters/voters | 30 December 2026 | Internal | The move to New Relic, the `nr-agent` app's settings, the `newrelic-key` secret and the alerts' GitHub token |
 | IDR-005 | AI Training Data / General Knowledge | AI Training Data / General Knowledge | Anthropic | June 2026 | Public | GitHub Actions variables and the REST API |
