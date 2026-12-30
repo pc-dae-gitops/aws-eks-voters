@@ -144,7 +144,7 @@
 #    threshold, as for Mimir. When rendered, the upstream chart's tempo StatefulSet's GOMEMLIMIT is goMemLimitPercentage
 #    of its memory limit.
 #  - A pc-dae-voters/voters app's config.votersTracing is the string "true" or "false", the voters manifests read it
-#    from the voters-config ConfigMap, and with "true" its traces have somewhere to go, issue #321: its
+#    from the app's config ConfigMap, app-vars-<app>, and with "true" its traces have somewhere to go, issue #321: its
 #    votersOtelEndpoint, by default http://gateway-collector.otel.svc:4318, is in the namespace of an app with an otel
 #    gateway chart release, an app has a tempo chart release, every otel gateway chart release sets
 #    targets.tempo.enabled true and every grafana chart release datasources.tempo.enabled true, and their
@@ -1218,9 +1218,9 @@ function url_namespace() {
 }
 
 # tracing <apps.yaml>: a pc-dae-voters/voters app's config.votersTracing is a string, which the voters manifests read
-# from the voters-config ConfigMap, "true" or "false", and with "true" the traces have somewhere to go: the app's
-# votersOtelEndpoint, by default the gateway-collector Service in otel, is in the namespace of an app with an otel
-# gateway chart release, every otel gateway release sends traces to Tempo, targets.tempo.enabled, at a tempo chart
+# from the app's config ConfigMap, app-vars-<app>, "true" or "false", and with "true" the traces have somewhere to go:
+# the app's votersOtelEndpoint, by default the gateway-collector Service in otel, is in the namespace of an app with an
+# otel gateway chart release, every otel gateway release sends traces to Tempo, targets.tempo.enabled, at a tempo chart
 # release's namespace, and every grafana chart release has the Tempo data source, datasources.tempo.enabled, at the
 # same, issue #321
 function tracing() {
@@ -1236,7 +1236,7 @@ function tracing() {
         [[ -n "${app}" ]] || continue
         if [[ "${tag}" != "!!str" || ! "${value}" =~ ^(true|false)$ ]]; then
             fail "${apps}: ${app}'s config.votersTracing ${value} isn't the string \"true\" or \"false\", the voters" \
-                "manifests read it from the voters-config ConfigMap"
+                "manifests read it from the app's config ConfigMap, app-vars-${app}"
             continue
         fi
         [[ "${value}" == "true" ]] || continue
