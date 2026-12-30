@@ -14,7 +14,7 @@
 # prints the runner's diagnostic log to stdout, without runner.env.printLogToStdout "0", a Claude agent
 # runner set without the Grafana Viewer token, read from Vault where the cluster's grafana app pushes it, a Viewer
 # token in a { pushed: true } secret, with a mac-k8s that doesn't know that marker, CLAUDE_AGENT_GRAFANA_URL, the CA for Grafana's ingress, on a kind cluster
-# targetReader, with the target cluster's Grafana, or with its own Grafana's ingress without runner.hostAliases for it,
+# with the target cluster's Grafana, or with its own Grafana's ingress without runner.hostAliases for it,
 # or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces, an EKS config
 # naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one other than local on a kind cluster, or other than its Claude agent runner sets' prefix on a cluster that isn't kind,
 # or with a mac-k8s chart that doesn't declare it, with config.actions.enabled or dryRun not a boolean, with actions on
@@ -50,7 +50,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.25
+# Version: 1.26
 
 set -euo pipefail
 
@@ -494,7 +494,8 @@ expect fail "a kind cluster's Claude agent runner set with its own Grafana's ing
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "${INGRESS_CLAUDE/${CLAUDE_ENV_FROM}/${HOST_ALIASES/grafana./vault.}
 ${CLAUDE_ENV_FROM}}" "${GRAFANA_SECRET}" | cluster claude-ingress-other-alias)"
-expect fail "a kind cluster's Claude agent runner set without targetReader" "${ROOT_DIR}/bin/ci-apps.sh" \
+# targetReader is optional on a kind cluster, #400: its ExternalSecret never syncs while there is no EKS cluster
+expect pass "a kind cluster's Claude agent runner set without targetReader" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app claude-example "${KIND_CLAUDE/${KIND_TARGET_READER}/}" "${GRAFANA_SECRET}" |
         cluster claude-no-target-reader)"
 
