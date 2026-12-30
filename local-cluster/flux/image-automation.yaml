@@ -1,0 +1,149 @@
+# Flux image automation, issue #409: the kind cluster's image-reflector-controller lists the release tags of the images
+# the clusters' apps pin, and image-automation-controller commits the latest release that each ImagePolicy allows to the
+# flux/image-updates branch of this repository, at the pins marked {"$imagepolicy": "flux-system:<policy>[:tag]"} in
+# local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. The default branch needs a reviewed
+# pull request, so the automation never pushes to main: .github/workflows/image-updates.yaml opens a pull request from
+# the branch, CI checks the new versions, e.g. that every voters image has the tag, and a human approves it. Only the
+# kind cluster runs this, it updates both clusters' pins, so the EKS cluster gets the same versions.
+#
+# Each policy takes x.y.z releases only, no pre-releases, e.g. the 1.3.0-claude-issue-48-... tags pull request builds
+# push, and only within the pinned major version: a new major version breaks the configuration or the behaviour that
+# the apps rely on, see https://semver.org, so raising it is a pull request of its own, which changes the pin and, when
+# it is needed, the configuration with it, and then the policy's range.
+# bin/ci-image-automation.sh checks the policies, the markers and that every pin is in its policy's range.
+#
+# The automation pushes with the alerts GitHub App, the github-alerts secret, see mac-k8s's alerts/README.md: it has
+# Contents read and write on the configuration repositories only, and the default branch's ruleset still stops it
+# changing main. A cluster without the alerts App has no github-alerts secret, so the image-updates GitRepository and
+# the ImageUpdateAutomation aren't ready, and nothing is pushed.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: image-updates
+  namespace: flux-system
+spec:
+  interval: 30m
+  url: https://github.com/pc-dae-gitops/aws-eks-voters
+  ref:
+    branch: main
+  provider: github
+  secretRef:
+    name: github-alerts
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageUpdateAutomation
+metadata:
+  name: image-updates
+  namespace: flux-system
+spec:
+  interval: 30m
+  sourceRef:
+    kind: GitRepository
+    name: image-updates
+  policySelector:
+    matchLabels:
+      image-automation: aws-eks-voters
+  git:
+    checkout:
+      ref:
+        branch: main
+    # Force pushed, image-automation-controller's GitForcePushBranch default: the branch is always main plus the latest
+    # updates, and an update that has merged leaves nothing to push
+    push:
+      branch: flux/image-updates
+    commit:
+      author:
+        name: fluxcdbot
+        email: fluxcdbot@users.noreply.github.com
+      messageTemplate: |
+        Update images to their latest releases
+
+        {{ range .Changed.Changes -}}
+        - {{ .OldValue }} -> {{ .NewValue }}
+        {{ end -}}
+  update:
+    path: ./
+    strategy: Setters
+---
+# The voters apps' votersImageTag, the tag of every voters image, see the voters repository's bin/build-images.sh. The
+# policy follows voters-api, whose version is the tag, bin/ci-voters-images.sh checks the other images have it too
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: voters
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/voters-api
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: voters
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: voters
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "1.x"
+---
+# The arc-runners releases' runnerImage, pc-dae-gitops/mac-k8s's images/arc-runner
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: arc-runner
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/arc-runner
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: arc-runner
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: arc-runner
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "0.x"
+---
+# The claude-orchestrator releases' imageTag, pc-dae-gitops/mac-k8s's images/claude-orchestrator.
+# bin/ci-orchestrator-config.sh checks the new image loads the config mac-k8s's chart renders for it
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: claude-orchestrator
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/claude-orchestrator
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: claude-orchestrator
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: claude-orchestrator
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "0.x"
