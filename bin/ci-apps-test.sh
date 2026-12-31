@@ -560,7 +560,8 @@ function infra_app() {
         "source": {"sourceGitServer": "github.com", "sourceGitHubOrg": "pc-dae", "sourceGitHubRepo": "observability",
             "sourceBranch": "main"},
         "infra": {"path": "newrelic/flux", "dependsOn": (strenv(DEPENDS) | from_yaml)},
-        "secrets": {"tf-vars": {"account_id": "${NEWRELIC_ACCOUNT_ID}", "api_key": "${NEWRELIC_API_KEY}"}}}]'
+        "secrets": {"tf-vars": {"account_id": "${NEWRELIC_ACCOUNT_ID}", "api_key": "${NEWRELIC_API_KEY}",
+            "github_token": "${NEWRELIC_GITHUB_TOKEN}"}}}]'
 }
 INFRA_BASE="$(app example "")"
 expect pass "a kind cluster's app whose infra depends on tofu-controller" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
@@ -580,6 +581,24 @@ expect fail "an app with infra and a sourceSecret, which deadlocks the apps Reso
         cluster infra-source-secret)"
 if ! grep -q "newrelic has infra and source.sourceSecret, observability-git-token" "${work}/output"; then
     echo "FAIL: an app with infra and a sourceSecret: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a newrelic app whose tf-vars has no github_token, so New Relic's alerts raise no issues" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(infra_app newrelic-alerts '[tofu-controller]' <<<"${INFRA_BASE}" |
+        yq 'del(.spec.defaultValues.apps[] | select(.name == "newrelic") | .secrets["tf-vars"].github_token)' |
+        cluster newrelic-no-token)"
+if ! grep -q "newrelic's tf-vars secret has no github_token" "${work}/output"; then
+    echo "FAIL: a newrelic app whose tf-vars has no github_token: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a newrelic app whose tf-vars github_token is a value, not an environment variable" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(infra_app newrelic-alerts '[tofu-controller]' <<<"${INFRA_BASE}" |
+        yq '(.spec.defaultValues.apps[] | select(.name == "newrelic") | .secrets["tf-vars"].github_token) =
+            "github_pat_example"' | cluster newrelic-literal-token)"
+if ! grep -q "newrelic's tf-vars github_token isn't an environment variable" "${work}/output"; then
+    echo "FAIL: a newrelic app whose tf-vars github_token is a value: not reported" >&2
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi
