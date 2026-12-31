@@ -34,7 +34,7 @@ spec:
           # The images' tag, a release CD pushed to Docker Hub, the voters-api version in voters-api/pom.xml. 1.2.0
           # or later for tracing
           # Flux image automation raises it to the latest 1.x.y release, see local-cluster/flux/image-automation.yaml
-          votersImageTag: "1.3.0" # {"$imagepolicy": "flux-system:voters:tag"}
+          votersImageTag: "1.3.1" # {"$imagepolicy": "flux-system:voters:tag"}
           # Tracing, see the voters repository's deploy/tracing and README.md's Tracing section: the apps send their
           # OpenTelemetry traces with OTLP to the otel app's gateway, which sends them to the tempo app, and Grafana
           # shows them with its Tempo data source. A string, the apps read it from the app's config ConfigMap,
