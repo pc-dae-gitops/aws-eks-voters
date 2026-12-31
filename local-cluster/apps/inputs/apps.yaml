@@ -552,10 +552,56 @@ spec:
               # Log conditions. bin/ci-apps.sh checks the platform namespaces aren't excluded
               logs:
                 excludeNamespaces: [kube-public, kube-node-lease, newrelic, nr-otel, otel, grafana, loki, mimir, victoria-metrics]
+                # Drop lines below warn, so New Relic gets warn, error and unlevelled lines, issue #405: lowDataMode
+                # only lowers the agents' sample rates and log attributes, it doesn't filter levels. These replace the
+                # chart's excludeLines, so they keep its debug and trace and probe patterns. Info lines in each format
+                # the cluster's logs have: logfmt and JSON, level=info and "level":"info", e.g. Flux and Tempo, HashiCorp
+                # [INFO], e.g. Vault and Consul, zap's, Spring Boot's and Python's INFO, e.g. ARC, voters and the
+                # orchestrator, zerolog's coloured INF, e.g. Kyverno, klog's I<mmdd>, e.g. kube-system, and PostgreSQL's
+                # LOG. Upper case only where a level word could be in a message. bin/ci-apps.sh checks them against
+                # sample lines of each
+                excludeLines:
+                  - '(?i)(level=|"level":\s*"|\[|\s)(debug|trace)(\]|"|\s)'
+                  - '(?i)(level=|"level":\s*")(info|notice)\b'
+                  - '\[INFO\]|\sINFO\s|\sINF\s|\sDBG\s|\[\d+m(INF|DBG|TRC)\b'
+                  - '^I\d{4} \d\d:\d\d:\d\d'
+                  - '\] LOG:\s'
+                  - '(GET|HEAD) /(healthz|readyz|livez|health|ready|metrics)[ ?/"]'
               nri-bundle:
                 global:
                   # Without the otel app's suffix, as the chart's README asks
                   cluster: ${clusterName}
+      # New Relic's dashboards and alert conditions, pc-dae/observability's newrelic/terraform, applied by tofu-controller
+      # from the newrelic-newrelic Terraform object its newrelic/flux renders, see its newrelic/terraform/README.md. Only on
+      # this, the kind cluster, which is always there: its conditions cover every cluster that sends to the account, the
+      # EKS cluster too. tofu-controller runs here once setup.sh, run again after this merges, sees an app with infra and
+      # writes local-cluster/flux/tofu-controller.yaml, pc-dae-gitops/mac-k8s#229. Its own namespace, as nr-agent has
+      # newrelic, and each app's namespace gets one namespace-<namespace> Kustomization. The tf-vars secret's account_id
+      # is NEWRELIC_ACCOUNT_ID and api_key NEWRELIC_API_KEY, a User key of a user who can manage dashboards, alerts and
+      # workflows, not the agents' read-only one. No github_token yet, issue #405: New Relic's alerts don't go to GitHub
+      # while Grafana's still do, so an alert doesn't raise two issues. The pull request that removes Grafana adds it.
+      # tofu-controller keeps the state in the tfstate-default-newrelic-newrelic Secret in flux-system: recreating the
+      # cluster loses it, delete the dashboards, policies and workflows in New Relic first, or import them
+      - name: newrelic
+        namespace: newrelic-alerts
+        source:
+          sourceGitServer: github.com
+          sourceGitHubOrg: pc-dae
+          sourceGitHubRepo: observability
+          sourceBranch: main
+          sourceSecret: observability-git-token
+        infra:
+          path: newrelic/flux
+          # tofu-controller, the Kustomization setup.sh writes
+          dependsOn:
+            - tofu-controller
+        secrets:
+          observability-git-token:
+            password: ${GITHUB_TOKEN_OBSERV_READ}
+            username: git
+          tf-vars:
+            account_id: ${NEWRELIC_ACCOUNT_ID}
+            api_key: ${NEWRELIC_API_KEY}
       - name: arc-controller
         namespace: arc-system
         source:

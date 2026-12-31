@@ -666,6 +666,142 @@ function nr_agent_logs() {
             (.values.logs.namespaces // [] | join(" "))] | @tsv' "${apps}" | tr '\t' '\037')
 }
 
+# nr_agent_log_lines <apps.yaml>: each nr-agent release sets logs.excludeLines, which replace the chart's, and they drop
+# the sample lines below warn and keep the warn, error and unlevelled ones, in each format the cluster's logs have, so
+# New Relic gets warn and above, as issue #405 asks, and its log alerts still see every warning and error. Matched with
+# Python's re, whose syntax these patterns share with Fluent Bit's Onigmo
+function nr_agent_log_lines() {
+    local apps="$1" release set
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\037' read -r release set; do
+        [[ -n "${release}" ]] || continue
+        if [[ "${set}" != "true" ]]; then
+            fail "${apps}: ${release} doesn't set logs.excludeLines, the chart's default sends info lines to New Relic"
+            continue
+        fi
+        RELEASE="${release}" CHART="${NR_AGENT_CHART}" yq -o json '.spec.defaultValues.apps // [] | .[] | . as $app |
+            .releases // [] | .[] | select(.chart == strenv(CHART) and $app.name + ", release " + .name ==
+            strenv(RELEASE)) | .values.logs.excludeLines' "${apps}" | python3 -I -c '
+import json, re, sys
+patterns = [re.compile(p) for p in json.load(sys.stdin)]
+ESC = "\x1b"
+dropped = [
+    "{\"level\":\"info\",\"ts\":\"2026-12-31T12:34:07Z\",\"msg\":\"Reconciliation finished\"}",
+    "level=info ts=2026-12-31T12:33:59Z caller=instance.go:652 msg=\"completed block\"",
+    "2026-12-31T12:34:04.275Z [INFO]  expiration: revoked lease: lease_id=auth/kubernetes/login/h1",
+    "2026-12-31T12:34:07Z\tINFO\tlistener-app.listener\tGetting next message\t{\"lastMessageID\": 1}",
+    "2026-12-31T12:12:59.722Z  INFO 1 --- [voters-api] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet : Completed",
+    "2026-12-31 12:34:25,611 INFO claude_orchestrator.sessions: \"GET /v1/sessions/1 HTTP/1.1\" 404 -",
+    ESC + "[90m2026-12-31T12:34:22Z" + ESC + "[0m " + ESC + "[32mINF" + ESC + "[0m warnings.go:107 > Warning: deprecated",
+    "I1231 12:34:25.889990       1 main.go:320] Handling node with IPs: map[172.18.0.3:{}]",
+    "2026-12-31 12:15:28.946 UTC [24] LOG:  checkpoint complete: wrote 116 buffers",
+    "level=debug msg=\"cache hit\"",
+    "10.244.0.1 - - [31/Dec/2026:12:00:00 +0000] \"GET /healthz HTTP/1.1\" 200 2",
+]
+kept = [
+    "{\"level\":\"error\",\"ts\":\"2026-12-31T12:34:07Z\",\"msg\":\"Reconciliation failed\"}",
+    "level=warn ts=2026-12-31T12:33:59Z msg=\"slow block\"",
+    "2026-12-31T12:34:04.275Z [WARN]  core: lease renewal failed",
+    "2026-12-31T12:34:04.275Z [ERROR] core: failed to get info about the lease",
+    "2026-12-31T12:34:07Z\tERROR\tlistener-app.listener\tFailed to get the next message",
+    "2026-12-31T12:12:59.722Z  WARN 1 --- [voters-api] [main] o.h.e.j.e.i.JdbcEnvironmentInitiator : Slow",
+    "2026-12-31 12:34:25,611 ERROR claude_orchestrator.orchestrator: run failed, see the info below",
+    ESC + "[90m2026-12-31T12:34:22Z" + ESC + "[0m " + ESC + "[33mWRN" + ESC + "[0m policy failed",
+    "W1231 12:34:25.889990       1 reflector.go:561] failed to list: forbidden",
+    "E1231 12:34:25.889990       1 controller.go:114] error syncing: info not found",
+    "2026-12-31 12:15:28.946 UTC [24] ERROR:  relation \"voters\" does not exist",
+    "2026-12-31 12:34:22Z: Job yaml completed with result: Failed",
+]
+bad = ["drops " + repr(line) for line in kept if any(p.search(line) for p in patterns)]
+bad += ["keeps " + repr(line) for line in dropped if not any(p.search(line) for p in patterns)]
+if bad:
+    sys.exit("\n".join(bad))
+' || fail "${apps}: ${release}'s logs.excludeLines don't drop only the lines below warn"
+    done < <(CHART="${NR_AGENT_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
+        [$app.name + ", release " + .name, ((.values.logs // {}) | has("excludeLines"))] | @tsv' "${apps}" |
+        tr '\t' '\037')
+}
+
+# app_namespaces <apps.yaml>: no two apps share a namespace, as mac-k8s's apps ResourceSet makes a namespace-<namespace>
+# Kustomization, a SecretStore and a Vault role for each app's namespace, so a second app in it would clash, #405
+function app_namespaces() {
+    local apps="$1" dup
+    dup="$(yq -r '[.spec.defaultValues.apps // [] | .[] | .namespace] | group_by(.) | .[] | select(length > 1) | .[0]' \
+        "${apps}")"
+    [[ -z "${dup}" ]] || while read -r ns; do
+        fail "${apps}: more than one app has namespace ${ns}, $(NS="${ns}" yq -r '[.spec.defaultValues.apps[] |
+            select(.namespace == strenv(NS)) | .name] | join(", ")' "${apps}"), give each app its own"
+    done <<<"${dup}"
+}
+
+# infra_depends <apps.yaml> <cluster-config.yaml>: an app's infra, its Terraform objects, dependsOn the Kustomization
+# that deploys tofu-controller on the cluster, so its Terraform objects aren't applied before their CRD: tofu-controller
+# on a kind cluster, which mac-k8s's setup.sh writes when an app has infra, pc-dae-gitops/mac-k8s#229, core-eks on an
+# EKS cluster, and infra.path is set, #405
+function infra_depends() {
+    local apps="$1" kind want app path depends
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    want="core-eks"
+    [[ "${kind}" != "true" ]] || want="tofu-controller"
+    # shellcheck disable=SC2016 # yq expression
+    while IFS=$'\037' read -r app path depends; do
+        [[ -n "${app}" ]] || continue
+        [[ -n "${path}" ]] || fail "${apps}: ${app}'s infra has no path"
+        grep -qxF "${want}" <<<"${depends// /$'\n'}" ||
+            fail "${apps}: ${app}'s infra.dependsOn doesn't have ${want}, which deploys tofu-controller on this cluster"
+    done < <(yq -r '.spec.defaultValues.apps // [] | .[] | select(.infra != null) |
+        [.name, (.infra.path // ""), (.infra.dependsOn // [] | join(" "))] | @tsv' "${apps}" | tr '\t' '\037')
+}
+
+# infra <apps.yaml> <app index> <cluster-config.yaml>: an app's infra, the manifests at infra.path in its source
+# repository at its sourceBranch, built with kubectl kustomize and substituted as the apps ResourceSet's <app>-infra
+# Kustomization does, with appName, nameSpace and sourceBranch, the cluster-config and, when the cluster's flux folder
+# has one, tf-config, then validated with kubeconform, #405. A variable with no value and no default fails the check
+function infra() {
+    local apps="$1" app_index="$2" cluster_config="$3" prefix app namespace path server org repository branch repo
+    local dir tf_config
+    prefix=".spec.defaultValues.apps[${app_index}]"
+    app="$(yq -r "${prefix}.name" "${apps}")"
+    namespace="$(yq -r "${prefix}.namespace" "${apps}")"
+    path="$(yq -r "${prefix}.infra.path // \"\"" "${apps}")"
+    path="${path#./}"
+    server="$(yq -r "${prefix}.source.sourceGitServer // \"github.com\"" "${apps}")"
+    org="$(yq -r "${prefix}.source.sourceGitHubOrg // \"\"" "${apps}")"
+    repository="$(yq -r "${prefix}.source.sourceGitHubRepo // \"\"" "${apps}")"
+    branch="$(yq -r "${prefix}.source.sourceBranch // \"main\"" "${apps}")"
+    if [[ -z "${org}" || -z "${repository}" ]]; then
+        fail "${apps}: ${app} has infra but no source repository, sourceGitHubOrg and sourceGitHubRepo"
+        return
+    fi
+    echo "--- ${apps}: ${app}, infra ${path}, ${org}/${repository} ${branch}"
+    if ! repo="$(source_repo "${server}" "${org}" "${repository}" "${branch}")" || [[ ! -d "${repo}/${path}" ]]; then
+        fail "${apps}: ${app}'s infra.path, ${path}, isn't in ${org}/${repository} at ${branch}"
+        return
+    fi
+    dir="${work}/${app}-infra"
+    mkdir -p "${dir}"
+    yq -o json '.data // {}' "${cluster_config}" > "${dir}/cluster-config.json"
+    tf_config="$(dirname "${cluster_config}")/tf-config.yaml"
+    if [[ -f "${tf_config}" ]]; then
+        yq -o json '.data // {}' "${tf_config}" > "${dir}/tf-config.json"
+    else
+        echo '{}' > "${dir}/tf-config.json"
+    fi
+    jq -s --arg app "${app}" --arg namespace "${namespace}" --arg branch "${branch}" \
+        '.[0] * .[1] * {"appName": $app, "nameSpace": $namespace, "sourceBranch": $branch}' \
+        "${dir}/cluster-config.json" "${dir}/tf-config.json" > "${dir}/variables.json"
+    if ! kubectl kustomize "${repo}/${path}" > "${dir}/built.yaml" 2> "${dir}/kustomize.log"; then
+        fail "${apps}: ${app}'s infra, ${path}, doesn't build: $(head -3 "${dir}/kustomize.log")"
+        return
+    fi
+    if ! substitute "${dir}/variables.json" < "${dir}/built.yaml" > "${dir}/infra.yaml"; then
+        fail "${apps}: ${app}'s infra, ${path}, has a variable with no value"
+        return
+    fi
+    kubeconform_check "${dir}/infra.yaml" || fail "${apps}: ${app}'s infra, ${path}, isn't valid"
+}
+
 # pushed_secrets <apps.yaml>: when an app has a { pushed: true } secret, e.g. the grafana app's Claude agent token, #330,
 # when rendered, or with MAC_K8S_DIR set, mac-k8s's deploy-apps.sh and apps ResourceSet know the marker: an older
 # deploy-apps.sh would write no policy for it, so the PushSecret is refused, and an older ResourceSet would render an
@@ -1965,6 +2101,9 @@ for apps in "${apps_files[@]}"; do
         claude_access "${apps}" "${cluster_config}"
         claude_newrelic "${apps}"
         nr_agent_logs "${apps}"
+        nr_agent_log_lines "${apps}"
+        app_namespaces "${apps}"
+        infra_depends "${apps}" "${cluster_config}"
         pushed_secrets "${apps}"
         session_store "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
@@ -1984,6 +2123,9 @@ for apps in "${apps_files[@]}"; do
 
     app_count="$(yq '.spec.defaultValues.apps // [] | length' "${apps}")"
     for ((a = 0; a < app_count; a++)); do
+        if [[ "$(yq ".spec.defaultValues.apps[${a}].infra != null" "${apps}")" == "true" ]]; then
+            infra "${apps}" "${a}" "${cluster_config}"
+        fi
         release_count="$(yq ".spec.defaultValues.apps[${a}].releases // [] | length" "${apps}")"
         for ((r = 0; r < release_count; r++)); do
             if [[ "$(yq -r ".spec.defaultValues.apps[${a}].releases[${r}].chart" "${apps}")" == "${ARC_RUNNERS_CHART}" ]]; then

@@ -507,8 +507,38 @@ function nr_agent() {
             "values": {"logs": (strenv(LOGS) | from_yaml), "nri-bundle": {"global": {"cluster": "example"}}}}]}]'
 }
 NR_AGENT_BASE="$(app example "")"
+# The kind cluster's nr-agent logs.excludeLines, which drop the lines below warn, #405
+NR_AGENT_LINES="$(yq -o json -I 0 '.spec.defaultValues.apps[] | select(.name == "nr-agent") | .releases[0].values.logs.excludeLines' \
+    "${ROOT_DIR}/local-cluster/apps/inputs/apps.yaml")"
 expect pass "an nr-agent release that sends the platform's logs" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(nr_agent '{excludeNamespaces: [kube-public, newrelic, otel]}' <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs)"
+    "$(nr_agent "{excludeNamespaces: [kube-public, newrelic, otel], excludeLines: ${NR_AGENT_LINES}}" \
+        <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs)"
+expect fail "an nr-agent release with the chart's default logs.excludeLines, which send info lines" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(nr_agent '{excludeNamespaces: [newrelic]}' <<<"${NR_AGENT_BASE}" |
+        cluster nr-agent-lines-default)"
+if ! grep -q "doesn't set logs.excludeLines" "${work}/output"; then
+    echo "FAIL: an nr-agent release with the chart's default logs.excludeLines: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# Only the chart's debug and trace pattern: the info lines are kept
+expect fail "an nr-agent release whose logs.excludeLines keep info lines" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(nr_agent "{excludeNamespaces: [newrelic], excludeLines: [$(yq -o json -I 0 '.[0]' <<<"${NR_AGENT_LINES}")]}" \
+        <<<"${NR_AGENT_BASE}" | cluster nr-agent-lines-info)"
+if ! grep -q "keeps '2026-12-31T12:34:04.275Z \[INFO\]" "${work}/output"; then
+    echo "FAIL: an nr-agent release whose logs.excludeLines keep info lines: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# A case insensitive info word also drops error lines that mention info
+expect fail "an nr-agent release whose logs.excludeLines drop error lines" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(nr_agent "{excludeNamespaces: [newrelic], excludeLines: $(yq -o json -I 0 '. + ["(?i)\\sinfo\\s"]' \
+        <<<"${NR_AGENT_LINES}")}" <<<"${NR_AGENT_BASE}" | cluster nr-agent-lines-error)"
+if ! grep -q "drops '2026-12-31T12:34:04.275Z \[ERROR\] core: failed to get info about the lease'" "${work}/output"; then
+    echo "FAIL: an nr-agent release whose logs.excludeLines drop error lines: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
 expect fail "an nr-agent release with the chart's default logs.excludeNamespaces" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(nr_agent '{}' <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs-default)"
 expect fail "an nr-agent release that excludes flux-system's logs" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
@@ -523,6 +553,77 @@ expect fail "an nr-agent release that excludes the claude-* runners' logs" "${RO
 expect fail "an nr-agent release whose logs.namespaces leaves out the platform" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(nr_agent '{excludeNamespaces: [], namespaces: [voters]}' <<<"${NR_AGENT_BASE}" |
         cluster nr-agent-logs-only)"
+# An app with infra, #405: infra_app <namespace> <dependsOn YAML> < apps YAML adds a newrelic app whose infra is
+# newrelic/flux in pc-dae/observability, as the kind cluster's
+function infra_app() {
+    NS="$1" DEPENDS="$2" yq '.spec.defaultValues.apps += [{"name": "newrelic", "namespace": strenv(NS),
+        "source": {"sourceGitServer": "github.com", "sourceGitHubOrg": "pc-dae", "sourceGitHubRepo": "observability",
+            "sourceBranch": "main"},
+        "infra": {"path": "newrelic/flux", "dependsOn": (strenv(DEPENDS) | from_yaml)},
+        "secrets": {"tf-vars": {"account_id": "${NEWRELIC_ACCOUNT_ID}", "api_key": "${NEWRELIC_API_KEY}"}}}]'
+}
+INFRA_BASE="$(app example "")"
+expect pass "a kind cluster's app whose infra depends on tofu-controller" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(infra_app newrelic-alerts '[tofu-controller]' <<<"${INFRA_BASE}" | cluster infra-depends)"
+expect fail "a kind cluster's app whose infra doesn't depend on tofu-controller" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(infra_app newrelic-alerts '[]' <<<"${INFRA_BASE}" | cluster infra-no-depends)"
+if ! grep -q "infra.dependsOn doesn't have tofu-controller" "${work}/output"; then
+    echo "FAIL: a kind cluster's app whose infra doesn't depend on tofu-controller: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "an EKS cluster's app whose infra depends on tofu-controller, not core-eks" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(infra_app newrelic-alerts '[tofu-controller]' <<<"${INFRA_BASE}" | cluster infra-eks "" false)"
+expect fail "two apps in one namespace" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(infra_app example '[tofu-controller]' <<<"${INFRA_BASE}" | cluster infra-namespace)"
+if ! grep -q "more than one app has namespace example, example, newrelic" "${work}/output"; then
+    echo "FAIL: two apps in one namespace: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# The app's infra rendered against a stand-in observability repository, SOURCE_REPOS_DIR: manifests whose variables all
+# have values pass, one with a variable with no value, or a missing infra.path, fails. Needs kubeconform's schemas
+# infra_source <folder> < manifest: a stand-in newrelic/flux at <folder>/pc-dae/observability/main
+function infra_source() {
+    local dir="${work}/$1/pc-dae/observability/main/newrelic/flux"
+    mkdir -p "${dir}"
+    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - infra.yaml\n' \
+        > "${dir}/kustomization.yaml"
+    cat > "${dir}/infra.yaml"
+}
+infra_source infra-good <<'MANIFEST'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${appName}-settings
+  namespace: flux-system
+data:
+  repository: ${GitHubOrg:=example}/${GitHubRepo:=example}
+  sources: ${newrelicSources:=nr-agent}
+  branch: ${sourceBranch}
+MANIFEST
+infra_source infra-unset <<'MANIFEST'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${appName}-settings
+  namespace: flux-system
+data:
+  missing: ${noSuchVariable}
+MANIFEST
+mkdir -p "${work}/infra-none/pc-dae/observability/main"
+infra_app newrelic-alerts '[tofu-controller]' <<<"${INFRA_BASE}" | cluster infra-render > /dev/null
+expect pass "an app's infra whose variables all have values" \
+    env SOURCE_REPOS_DIR="${work}/infra-good" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/infra-render/apps/inputs/apps.yaml"
+expect fail "an app's infra with a variable with no value" \
+    env SOURCE_REPOS_DIR="${work}/infra-unset" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/infra-render/apps/inputs/apps.yaml"
+if ! grep -q "newrelic's infra, newrelic/flux, has a variable with no value" "${work}/output"; then
+    echo "FAIL: an app's infra with a variable with no value: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "an app whose infra.path isn't in its source repository" \
+    env SOURCE_REPOS_DIR="${work}/infra-none" "${ROOT_DIR}/bin/ci-apps.sh" "${work}/infra-render/apps/inputs/apps.yaml"
 HTTP_CLAUDE="${KIND_CLAUDE/${CUSTOM_CA}/}"
 expect pass "a Claude agent runner set with Grafana's Service, over http, and no customCA" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \

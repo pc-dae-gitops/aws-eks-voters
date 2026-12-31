@@ -253,6 +253,8 @@ for apps in "${apps_files[@]}"; do
     name="$(basename "${cluster_dir}")"
     mkdir -p "${work}/${name}/apps/inputs" "${work}/${name}/flux" "${work}/${name}-render"
     cp "${cluster_dir}/flux/cluster-config.yaml" "${work}/${name}/flux/"
+    # bin/ci-apps.sh substitutes an app's infra with the tf-config too, e.g. the EKS cluster's voters, #405
+    [[ ! -f "${cluster_dir}/flux/tf-config.yaml" ]] || cp "${cluster_dir}/flux/tf-config.yaml" "${work}/${name}/flux/"
     restored="${work}/${name}/apps/inputs/apps.yaml"
     if ! grep -q '^    apps: \[\]$' "${apps}" || ! grep -q '^#    apps:$' "${apps}"; then
         # Not commented out, bin/ci-apps.sh checks the apps themselves, only the grafana and otel apps' checks are left
