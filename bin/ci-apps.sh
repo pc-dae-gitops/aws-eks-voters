@@ -723,6 +723,27 @@ if bad:
         tr '\t' '\037')
 }
 
+# newrelic_tf_vars <apps.yaml>: an app whose infra is pc-dae/observability's newrelic/flux has a tf-vars secret with
+# account_id, api_key and github_token, each an environment variable deploy-apps.sh substitutes, never a value in Git.
+# Without github_token, New Relic's alerts raise no issues, #405
+function newrelic_tf_vars() {
+    local apps="$1" app key value
+    while IFS=$'\037' read -r app; do
+        [[ -n "${app}" ]] || continue
+        for key in account_id api_key github_token; do
+            value="$(APP="${app}" KEY="${key}" yq -r '.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+                .secrets["tf-vars"][strenv(KEY)] // ""' "${apps}")"
+            if [[ -z "${value}" ]]; then
+                fail "${apps}: ${app}'s tf-vars secret has no ${key}, which New Relic's Terraform needs"
+            elif [[ ! "${value}" =~ ^\$\{[A-Z][A-Z0-9_]*\}$ ]]; then
+                fail "${apps}: ${app}'s tf-vars ${key} isn't an environment variable, e.g. \${NEWRELIC_GITHUB_TOKEN}:" \
+                    "never commit a key or token"
+            fi
+        done
+    done < <(yq -r '.spec.defaultValues.apps // [] | .[] | select(.infra.path == "newrelic/flux" and
+        .source.sourceGitHubRepo == "observability") | .name' "${apps}")
+}
+
 # app_namespaces <apps.yaml>: no two apps share a namespace, as mac-k8s's apps ResourceSet makes a namespace-<namespace>
 # Kustomization, a SecretStore and a Vault role for each app's namespace, so a second app in it would clash, #405
 function app_namespaces() {
@@ -2107,6 +2128,7 @@ for apps in "${apps_files[@]}"; do
         claude_newrelic "${apps}"
         nr_agent_logs "${apps}"
         nr_agent_log_lines "${apps}"
+        newrelic_tf_vars "${apps}"
         app_namespaces "${apps}"
         infra_depends "${apps}" "${cluster_config}"
         pushed_secrets "${apps}"

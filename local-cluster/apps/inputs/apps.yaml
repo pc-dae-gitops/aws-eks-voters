@@ -585,8 +585,10 @@ spec:
       # writes local-cluster/flux/tofu-controller.yaml, pc-dae-gitops/mac-k8s#229. Its own namespace, as nr-agent has
       # newrelic, and each app's namespace gets one namespace-<namespace> Kustomization. The tf-vars secret's account_id
       # is NEWRELIC_ACCOUNT_ID and api_key NEWRELIC_API_KEY, a User key of a user who can manage dashboards, alerts and
-      # workflows, not the agents' read-only one. No github_token yet, issue #405: New Relic's alerts don't go to GitHub
-      # while Grafana's still do, so an alert doesn't raise two issues. The pull request that removes Grafana adds it.
+      # workflows, not the agents' read-only one. github_token is NEWRELIC_GITHUB_TOKEN, a fine-grained token with only
+      # Contents read and write on this repository, for the repository_dispatch events that raise the alert issues. Both
+      # New Relic's and Grafana's alerts raise issues until Grafana goes, issue #405, so one fault can raise two.
+      # bin/ci-apps.sh checks tf-vars has all three, from environment variables
       # tofu-controller keeps the state in the tfstate-default-newrelic-newrelic Secret in flux-system: recreating the
       # cluster loses it, delete the dashboards, policies and workflows in New Relic first, or import them
       - name: newrelic
@@ -608,6 +610,7 @@ spec:
           tf-vars:
             account_id: ${NEWRELIC_ACCOUNT_ID}
             api_key: ${NEWRELIC_API_KEY}
+            github_token: ${NEWRELIC_GITHUB_TOKEN}
       - name: arc-controller
         namespace: arc-system
         source:
