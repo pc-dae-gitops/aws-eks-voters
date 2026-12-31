@@ -39,10 +39,10 @@ spec:
           votersSimApiImageTag: "1.3.1" # {"$imagepolicy": "flux-system:voters-sim-api:tag"}
           # The tag of any image without its own setting above, nothing raises it
           votersImageTag: "1.3.0"
-          # Tracing, as on the kind cluster, see the comments on its voters app: the apps send their OpenTelemetry
-          # traces to the otel app's gateway, which sends them to the tempo app, and Grafana shows them. A string, the
-          # apps read it from the app's config ConfigMap, app-vars-voters.
-          votersTracing: "true"
+          # OpenTelemetry tracing off, issue #405: the otel gateway and Tempo it sent traces to are removed. New Relic APM,
+          # votersNewRelic, has the voters-api and sim-api transactions and traces. A string, the apps read it from the
+          # app's config ConfigMap, app-vars-voters
+          votersTracing: "false"
           # New Relic APM, issue #405: loads the New Relic Java agent in voters-api and sim-api, see the voters
           # repository's README.md's Tracing section. It reads the license key from the newrelic-key secret below,
           # NEWRELIC_LICENSE_KEY, the account nr-agent sends to. A string, like votersTracing
@@ -58,437 +58,11 @@ spec:
           # The infrastructure's Terraform variables, the RDS database's password
           tf-vars:
             db_password: ${VOTERS_PGPASSWORD}
-      - name: otel
-        namespace: otel
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        config:
-          # Only to Loki, Mimir and Tempo, there is no VictoriaMetrics on this cluster, the gateway's victoriametrics
-          # target is off below
-          otelNewRelic: "false"
-          # The node and cluster collectors' victoriametrics target sends their Prometheus format metrics to the
-          # gateway, which writes them to Mimir, not to VictoriaMetrics, see the gateway chart's targets.mimir
-          otelVictoriaMetrics: "true"
-          otelLoki: "true"
-          otelMimir: "true"
-          # No splunk app on the EKS cluster
-          otelSplunk: "false"
-          # EKS manages kube-controller-manager and kube-scheduler, they can't be scraped
-          otelControlPlaneComponents: "false"
-        secrets:
-          splunk-hec-token:
-            hecToken: ${SPLUNK_HEC_TOKEN}
-          newrelic-key:
-            licenseKey: ${NEWRELIC_LICENSE_KEY}
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: otel-node
-            chart: ./otel/node/collector
-            values:
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
-                loki:
-                  enabled: ${otelLoki:=false}
-          - name: otel-cluster
-            chart: ./otel/cluster/collector
-            values:
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                victoriametrics:
-                  enabled: ${otelVictoriaMetrics:=false}
-                loki:
-                  enabled: ${otelLoki:=false}
-              platforms:
-                kubernetes:
-                  controlPlaneComponents: ${otelControlPlaneComponents:=false}
-              # The metrics backend is Mimir, there is no VictoriaMetrics to scrape, see the observability repository's
-              # otel README
-              backends:
-                victoria-metrics:
-                  enabled: false
-                victoria-metrics-operator:
-                  enabled: false
-                # Mimir's components, not its nginx gateway, which has no /metrics. podLabelValue is a regex
-                mimir: {enabled: true, target: victoriametrics, namespace: mimir, podLabel: app.kubernetes.io/component, podLabelValue: "compactor|distributor|ingester|querier|query-frontend|query-scheduler|store-gateway|ruler|alertmanager|overrides-exporter", port: 8080}
-              # The voters apps' pods annotated prometheus.io/scrape, through the gateway to Mimir, see the observability
-              # repository's otel README, "Apps' metrics". Needs targets.victoriametrics, otelVictoriaMetrics above
-              podAnnotationScrape:
-                enabled: true
-                namespaces: [voters]
-                interval: 30s
-          - name: otel-gateway
-            chart: ./otel/gateway/collector
-            values:
-              # Room to replay its persistent sending queues' backlog, e.g. after the targets were unreachable, the
-              # chart's computed limit is 1Gi
-              resources:
-                requests:
-                  memory: 1Gi
-                limits:
-                  memory: 3Gi
-              otelNamespace: ${nameSpace}
-              clusterType: ${clusterType}
-              clusterName: ${clusterName}${suffix:=}
-              hostSuffix: ${suffix:=}
-              targets:
-                newrelic:
-                  enabled: ${otelNewRelic:=true}
-                splunk:
-                  enabled: ${otelSplunk:=true}
-                # No VictoriaMetrics on this cluster, Loki and Mimir only
-                victoriametrics:
-                  enabled: false
-                # The node and cluster collectors' Prometheus format metrics, sent to Mimir using OTLP, the chart's
-                # default endpoint, http://mimir-gateway.mimir.svc/otlp
-                mimir:
-                  enabled: ${otelMimir:=false}
-                loki:
-                  endpoint: http://loki-gateway.loki.svc/otlp # The loki chart's distributed mode gateway
-                  enabled: ${otelLoki:=false}
-                # The traces applications, the voters apps, send the gateway, on the gateway-collector Service's ports
-                # 4317 and 4318, to the tempo app's Tempo, the traces/tempo pipeline, the chart's default endpoint,
-                # http://tempo.tempo.svc:4318. Not to New Relic, targets.newrelic.traces stays off
-                tempo:
-                  enabled: true
-              # The synthetic prober's endpoint, it probes the gateway through this ingress, see the synthetic-prober app
-              canary: true
-              canaryIngress:
-                host: otel-gateway-metrics.${dnsSuffix}
-                className: ${ingressClassName}
-                annotations:
-                  cert-manager.io/cluster-issuer: local-ca-issuer
-                tlsSecretName: otel-gateway-metrics-tls
-      - name: loki
-        namespace: loki
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: loki
-            chart: ./loki/loki
-            timeout: 20m # Longer than upstream.loki.timeout, as this release waits for loki-upstream
-            values:
-              # Loki microservices behind the loki-gateway, with bundled MinIO object storage
-              mode: distributed
-              # CPU and memory requests for each component, the chart's are none, so its pods were BestEffort: when a
-              # CI or CD runner, which may burst to 4 CPUs, a whole t3.xlarge, filled a node, they got almost no CPU,
-              # the ingesters missed the distributors' stream rate requests, which time out after 500ms, and the
-              # distributors logged errors, see issue #71. Requests give them a share of a busy node's CPU. No limits,
-              # so they can still burst and aren't throttled or OOM killed. About 1.6 CPUs and 6.1Gi in all, the node
-              # group has no autoscaler. bin/ci-apps.sh checks every component sets them on a cluster that isn't kind
-              scaling:
-                distributed:
-                  ingester:
-                    resources: {requests: {cpu: 200m, memory: 512Mi}}
-                  distributor:
-                    resources: {requests: {cpu: 100m, memory: 128Mi}}
-                  querier:
-                    resources: {requests: {cpu: 100m, memory: 256Mi}}
-                  queryFrontend:
-                    resources: {requests: {cpu: 50m, memory: 128Mi}}
-                  queryScheduler:
-                    resources: {requests: {cpu: 25m, memory: 64Mi}}
-                  indexGateway:
-                    resources: {requests: {cpu: 50m, memory: 128Mi}}
-                  compactor:
-                    resources: {requests: {cpu: 50m, memory: 128Mi}}
-                  # Mines patterns from every log line the distributors tee to it, in bursts of up to about 1 CPU,
-                  # and holds 3 hours of patterns, about 2.5Gi. At 50m CPU it starved when a runner shared its node,
-                  # the distributors' pushes to it timed out, after pattern_ingester.connection_timeout, and they
-                  # logged an error for each, which fired KubePodLogErrors, see issues #104 and #105. bin/ci-apps.sh
-                  # checks it requests at least 250m and 2Gi
-                  patternIngester:
-                    resources: {requests: {cpu: 250m, memory: 3Gi}}
-                  gateway:
-                    resources: {requests: {cpu: 25m, memory: 32Mi}}
-              upstream:
-                loki:
-                  timeout: 15m # The distributed install takes longer than the default 5m, a timeout reinstalls it
-              loki:
-                loki:
-                  # The tenant's ingestion rate, Loki's default is 4MB/s for the whole cluster, 2MB/s for each of the
-                  # two distributors, and its burst 6MB for each distributor. The OTel gateway's batches are up to
-                  # 3.5MB, and bursts of logs went over it, so the distributors rejected writes, 429s the gateway
-                  # retries, and logged an error for each, which fired KubePodLogErrors, see issue #87.
-                  # bin/ci-apps.sh checks a distributed Loki on a cluster that isn't kind raises them
-                  limits_config:
-                    ingestion_rate_mb: 16
-                    ingestion_burst_size_mb: 32
-                  # How long the distributors wait for the pattern ingester to take a batch of logs, Loki's default
-                  # is 2s, its connection_timeout, and the client's 5s within it. The distributors send them in the
-                  # background, so waiting longer doesn't slow writes, but a push that took over 2s, as a batch of 5000
-                  # lines to a pattern ingester on a busy node does, up to 10s, logged an error, which fired
-                  # KubePodLogErrors, see issue #104.
-                  # bin/ci-apps.sh checks a distributed Loki on a cluster that isn't kind raises it
-                  pattern_ingester:
-                    connection_timeout: 15s
-                    client_config:
-                      remote_timeout: 15s
-                ingress:
-                  enabled: true # Routed to the loki-gateway in distributed mode
-                  ingressClassName: ${ingressClassName}
-                  annotations:
-                    cert-manager.io/cluster-issuer: local-ca-issuer
-                  hosts:
-                    - loki.${dnsSuffix}
-                  tls:
-                    - secretName: loki-tls
-                      hosts:
-                        - loki.${dnsSuffix}
-      # Grafana Mimir, this cluster's metrics store, there is no VictoriaMetrics, with bundled MinIO and Kafka
-      - name: mimir
-        namespace: mimir
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: mimir
-            chart: ./mimir/mimir
-            timeout: 20m # The ingesters and store-gateways start one zone at a time
-            values:
-              mimir-distributed:
-                gateway:
-                  ingress:
-                    enabled: true
-                    ingressClassName: ${ingressClassName}
-                    annotations:
-                      cert-manager.io/cluster-issuer: local-ca-issuer
-                    hosts:
-                      - host: mimir.${dnsSuffix}
-                        paths:
-                          - path: /
-                            pathType: Prefix
-                    tls:
-                      - secretName: mimir-tls
-                        hosts:
-                          - mimir.${dnsSuffix}
-      # A single binary Tempo, the traces store, tempo.tempo.svc, with its blocks on a 10Gi EBS volume and 72h retention,
-      # the observability repository's tempo chart's defaults, see its tempo/README.md. The chart has no distributed
-      # mode with object storage yet, a single binary suits the voters apps' traces. The chart renders a Flux
-      # HelmRepository and HelmRelease, tempo-upstream, for grafana-community's tempo chart. The metrics generator, for
-      # Grafana's service map, is off, the chart's default
-      - name: tempo
-        namespace: tempo
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: tempo
-            chart: ./tempo/tempo
-            timeout: 10m # Longer than upstream.tempo.timeout, as this release waits for tempo-upstream
-            values:
-              # GOMEMLIMIT below Grafana's KubeContainerMemoryHigh threshold, see the kind cluster's tempo app
-              goMemLimitPercentage: 60
-              storage:
-                storageClass: ${storageClass}
-      - name: grafana
-        namespace: grafana
-        deploy:
-          # Deletes a pushed secret's Vault entry External Secrets didn't write, e.g. the { pushed: true } marker an
-          # older deploy-apps.sh wrote, so the PushSecret can write the claude-* runners' Grafana token, #397
-          postScript: bin/apps/grafana-post.sh
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-          grafana-admin: # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
-            admin-user: admin
-            admin-password: ${GRAFANA_ADMIN_PASSWORD}
-          # The pc-dae-claude-mon App's private key, set GITHUB_CLAUDE_MON_APP_PRIVATE_KEY in your bash profile. The
-          # chart's External Secrets GithubAccessToken generator mints the App's installation tokens with it, for the
-          # GitHub alert contact point below
-          github-alerts-app:
-            private-key: ${GITHUB_CLAUDE_MON_APP_PRIVATE_KEY}
-          # The Claude agent's Grafana Viewer token, which the chart's serviceAccountTokens below makes and its
-          # PushSecret writes to Vault, at apps/grafana/claude-grafana-viewer-token. Not written by deploy-apps.sh,
-          # which gives this namespace's Vault role create, update and read on that one path, see mac-k8s's
-          # deploy-apps.sh. The claude-* apps read it with external: true
-          claude-grafana-viewer-token:
-            pushed: true
-        releases:
-          - name: grafana
-            chart: ./grafana/grafana
-            values:
-              # The Claude agent's Grafana Viewer token, made by the chart's hook Job and CronJob, every 30m, which create
-              # the claude-agent service account and replace a missing or revoked token, and written to Vault by its
-              # PushSecret, for the claude-* apps' claude-grafana-viewer-token, see the observability repository's
-              # grafana/README.md. No token to make by hand, #330. bin/ci-apps.sh checks the claude-* apps read it
-              serviceAccountTokens:
-                enabled: true
-                accounts:
-                  - name: claude-agent
-                    role: Viewer
-                    secretName: claude-grafana-viewer-token
-                    secretKey: GRAFANA_SERVICE_ACCOUNT_TOKEN
-                    remoteKey: apps/grafana/claude-grafana-viewer-token
-              # Sends this cluster's alerts to this repository as repository_dispatch events, which its
-              # .github/workflows/alerts.yaml turns into issues for the Claude agent, see the observability
-              # repository's grafana/README.md and mac-k8s's alerts/README.md. The token is the pc-dae-claude-mon App's,
-              # limited to Contents write on this repository and refreshed every 30 minutes, it needs External Secrets
-              # Operator v0.10 or later. The kind cluster's grafana app alerts on its own telemetry the same way
-              alerting:
-                github:
-                  enabled: true
-                  app:
-                    enabled: true
-                    # The pc-dae-claude-mon App's App ID and installation ID on pc-dae-gitops, from cluster-config,
-                    # which setup.sh writes from GITHUB_CLAUDE_MON_APP_ID and GITHUB_CLAUDE_MON_APP_INSTALL_ID in your
-                    # bash profile. The chart doesn't render while they aren't numbers
-                    appId: "${claudeMonAppId}"
-                    installationId: "${claudeMonAppInstallId}"
-                    privateKeySecret:
-                      name: github-alerts-app
-                      key: private-key
-                  repositories:
-                    - name: ${GitHubRepo}
-                      repository: ${GitHubOrg}/${GitHubRepo}
-                      clusters:
-                        - ${clusterName}
-                  default: ${GitHubRepo}
-                # Grafana-managed Kubernetes alert rules, crash loops, unready pods and nodes, failed Jobs, full volumes
-                # and missing metrics, see the observability repository's grafana/README.md's Alert rules. They query
-                # Mimir, datasources.default, and keep the cluster label, so the policy above sends them here
-                rules:
-                  enabled: true
-                  # The logs rules' thresholds, lower than the chart's defaults, 10 and 100 lines, so we see some
-                  # alerts for testing. Each fires for a container that logged more than count lines in window, for for
-                  logs:
-                    errors: # KubePodLogErrors, error, critical and fatal lines
-                      window: 5m # the period lines are counted over
-                      count: 1 # fires when a container logged more lines than this in window
-                      for: 5m # for this long
-                    warnings: # KubePodLogWarnings, warning lines
-                      window: 5m
-                      count: 10
-                      for: 15m
-                  # The container and node CPU and memory rules' thresholds, the chart's defaults for now, set here so
-                  # they can be tuned for this cluster. Each fires when usage is above percent for for
-                  resources:
-                    containerCPU: # KubeContainerCPUHigh, % of the container's CPU limit
-                      percent: 75
-                      for: 1m
-                    containerMemory: # KubeContainerMemoryHigh, % of the container's memory limit
-                      percent: 70
-                      for: 1m
-                    nodeCPU: # KubeNodeCPUHigh, % of the node's CPU that is busy
-                      percent: 75
-                      for: 1m
-                    nodeMemory: # KubeNodeMemoryHigh, % of the node's memory in use
-                      percent: 70
-                      for: 1m
-              datasources:
-                default: mimir # uid of Grafana's default data source
-                victoriametrics:
-                  enabled: false # No VictoriaMetrics on this cluster, Mimir is the metrics data source
-                mimir:
-                  enabled: true
-                loki:
-                  url: http://loki-gateway.loki.svc
-                # uid tempo, http://tempo.tempo.svc:3200, the chart's default, which links each span to its pod's logs
-                # in Loki. No service map, the tempo app's metricsGenerator is off
-                tempo:
-                  enabled: true
-              grafana:
-                admin:
-                  existingSecret: grafana-admin
-                ingress:
-                  enabled: true
-                  ingressClassName: ${ingressClassName}
-                  annotations:
-                    cert-manager.io/cluster-issuer: local-ca-issuer
-                  hosts:
-                    - grafana.${dnsSuffix}
-                  tls:
-                    - secretName: grafana-tls
-                      hosts:
-                        - grafana.${dnsSuffix}
-      # Probes the otel gateway of each cluster with canary enabled, found in Mimir, see the observability repository's
-      # synthetic/prober/README.md. The results are on Grafana's Synthetic Probes dashboard. The kind cluster's gateway
-      # isn't reachable from this cluster, so it shows amber unless its ingress is made reachable
-      - name: synthetic-prober
-        namespace: synthetic
-        source:
-          sourceGitServer: github.com
-          sourceGitHubOrg: pc-dae
-          sourceGitHubRepo: observability
-          sourceBranch: main
-          sourceSecret: observability-git-token
-        secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
-        releases:
-          - name: synthetic-prober
-            chart: ./synthetic/prober/chart
-            values:
-              discovery:
-                type: prometheus
-                prometheus:
-                  url: http://mimir-gateway.mimir.svc/prometheus
-              # The gateways' ingress certificates are issued by local-ca-issuer
-              customCA:
-                enabled: true
-                configMapName: ${vaultCaConfigMap}
-                key: ${vaultCaKey}
-              worker:
-                urlOverrides:
-                  ${clusterName}${suffix:=}: https://otel-gateway-metrics.${dnsSuffix}/v1/metrics
-                  k8s-paul-carlton-pauls-macbook-air: https://otel-gateway-metrics.kubernetes.local.internal/v1/metrics
       # The New Relic Kubernetes agent, nri-bundle, the pc-dae/observability repository's newrelic/nr-agent chart, see
       # its newrelic/README.md: node, pod and container metrics from the kubelet and kube-state-metrics, Kubernetes
       # events, and the applications' container logs, sent to the New Relic account of NEWRELIC_LICENSE_KEY, set in
       # your bash profile, the account's ingest license key. The first step of moving this cluster's observability to
-      # New Relic, issue #405: it runs alongside the otel, mimir, loki, tempo and grafana apps until New Relic's alert
-      # conditions use its data and the Claude agents can query New Relic, then they are removed. The chart's defaults
+      # New Relic, issue #405, which replaced the otel, mimir, loki, tempo and grafana apps. The chart's defaults
       # keep the data small, lowDataMode and a 40s interval, for a free account's monthly limit
       - name: nr-agent
         namespace: newrelic
@@ -512,7 +86,7 @@ spec:
               # platform's components and the runners, flux-system, external-secrets, vault, traefik, kube-system,
               # arc-*, cd-*, claude-* and the rest, as Grafana's rules on Loki do, issue #405: their error lines raised
               # #71, #87 and #104. The chart's default leaves them out to save data. Left out: namespaces with no pods,
-              # and the observability stack's, otel, grafana, loki, mimir and victoria-metrics, which are going, and
+              # and the old observability stack's, otel, grafana, loki, mimir and victoria-metrics, should they come back, and
               # New Relic's own agents', newrelic and nr-otel. See pc-dae/observability's newrelic/terraform/README.md,
               # Log conditions. bin/ci-apps.sh checks the platform namespaces aren't excluded
               logs:
@@ -548,8 +122,8 @@ spec:
           - name: arc-controller
             chart: ./local-cluster/apps/arc-runners-controller/chart
       # The arc-runners chart prints each runner's diagnostic log, Runner.Listener's and Runner.Worker's _diag logs, to
-      # stdout by default, runner.env.printLogToStdout "1", about 20,000 lines a job, which the OTel collectors ship to
-      # Loki. Loki detects the level of a line with no level field from its words, so the many INFO lines that contain
+      # stdout by default, runner.env.printLogToStdout "1", about 20,000 lines a job, which the OTel collectors shipped to
+      # Loki, before New Relic, issue #405. Loki detected the level of a line with no level field from its words, so the many INFO lines that contain
       # "error", e.g. "Register action command extension for command error" and "errorMessages": [], count as errors,
       # and any job longer than about 5 minutes fired KubePodLogErrors for its runner pod, #118. So every runner set
       # here sets printLogToStdout "0". The runner still prints its status, e.g. Running job and Job completed, and the
@@ -737,13 +311,6 @@ spec:
           claude-newrelic-api-key:
             NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
             CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID: ${NEWRELIC_ACCOUNT_ID}
-          # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
-          # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
-          # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
-          # made it. Its key, GRAFANA_SERVICE_ACCOUNT_TOKEN, is the environment variable mcp-grafana reads,
-          # runner.envFromSecrets passes it as is. The Secret is named after the path's basename
-          apps/grafana/claude-grafana-viewer-token:
-            external: true
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -800,7 +367,6 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
-                  - claude-grafana-viewer-token
                   - claude-newrelic-api-key
                 extraEnv:
                   # The New Relic account's data centre, EU, as the nr-agent app's and pc-dae/observability's
@@ -816,10 +382,6 @@ spec:
                   # claude_agent_namespaces, which doesn't set the region
                   - name: AWS_REGION
                     value: ${awsRegion}
-                  # This cluster's Grafana, its Service: the ingress's certificate is from the local CA, which the
-                  # runner image doesn't trust
-                  - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
               # The Claude agent's session store, this cluster's claude-orchestrator app, so a run carries on its last
@@ -845,13 +407,6 @@ spec:
           claude-newrelic-api-key:
             NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
             CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID: ${NEWRELIC_ACCOUNT_ID}
-          # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
-          # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
-          # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
-          # made it. Its key, GRAFANA_SERVICE_ACCOUNT_TOKEN, is the environment variable mcp-grafana reads,
-          # runner.envFromSecrets passes it as is. The Secret is named after the path's basename
-          apps/grafana/claude-grafana-viewer-token:
-            external: true
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -908,7 +463,6 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
-                  - claude-grafana-viewer-token
                   - claude-newrelic-api-key
                 extraEnv:
                   # The New Relic account's data centre, EU, as the nr-agent app's and pc-dae/observability's
@@ -924,10 +478,6 @@ spec:
                   # claude_agent_namespaces, which doesn't set the region
                   - name: AWS_REGION
                     value: ${awsRegion}
-                  # This cluster's Grafana, its Service: the ingress's certificate is from the local CA, which the
-                  # runner image doesn't trust
-                  - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
               # The Claude agent's session store, this cluster's claude-orchestrator app, so a run carries on its last
@@ -953,13 +503,6 @@ spec:
           claude-newrelic-api-key:
             NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
             CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID: ${NEWRELIC_ACCOUNT_ID}
-          # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
-          # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
-          # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
-          # made it. Its key, GRAFANA_SERVICE_ACCOUNT_TOKEN, is the environment variable mcp-grafana reads,
-          # runner.envFromSecrets passes it as is. The Secret is named after the path's basename
-          apps/grafana/claude-grafana-viewer-token:
-            external: true
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -1016,7 +559,6 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
-                  - claude-grafana-viewer-token
                   - claude-newrelic-api-key
                 extraEnv:
                   # The New Relic account's data centre, EU, as the nr-agent app's and pc-dae/observability's
@@ -1032,10 +574,6 @@ spec:
                   # claude_agent_namespaces, which doesn't set the region
                   - name: AWS_REGION
                     value: ${awsRegion}
-                  # This cluster's Grafana, its Service: the ingress's certificate is from the local CA, which the
-                  # runner image doesn't trust
-                  - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
               # The Claude agent's session store, this cluster's claude-orchestrator app, so a run carries on its last
@@ -1061,13 +599,6 @@ spec:
           claude-newrelic-api-key:
             NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
             CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID: ${NEWRELIC_ACCOUNT_ID}
-          # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
-          # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
-          # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
-          # made it. Its key, GRAFANA_SERVICE_ACCOUNT_TOKEN, is the environment variable mcp-grafana reads,
-          # runner.envFromSecrets passes it as is. The Secret is named after the path's basename
-          apps/grafana/claude-grafana-viewer-token:
-            external: true
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -1124,7 +655,6 @@ spec:
                     drop: []
                 envFromSecrets:
                   - claude-code-oauth-token
-                  - claude-grafana-viewer-token
                   - claude-newrelic-api-key
                 extraEnv:
                   # The New Relic account's data centre, EU, as the nr-agent app's and pc-dae/observability's
@@ -1140,10 +670,6 @@ spec:
                   # claude_agent_namespaces, which doesn't set the region
                   - name: AWS_REGION
                     value: ${awsRegion}
-                  # This cluster's Grafana, its Service: the ingress's certificate is from the local CA, which the
-                  # runner image doesn't trust
-                  - name: CLAUDE_AGENT_GRAFANA_URL
-                    value: http://grafana.grafana.svc
               clusterReader:
                 enabled: true
               # The Claude agent's session store, this cluster's claude-orchestrator app, so a run carries on its last

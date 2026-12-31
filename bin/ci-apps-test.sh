@@ -410,12 +410,39 @@ expect fail "a Claude agent runner set whose Grafana token is from an environmen
 expect fail "a Claude agent runner set whose Grafana token isn't { external: true }" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET/external/pushed}" |
         cluster claude-not-external-grafana-token)"
-expect fail "a Claude agent runner set whose Grafana token no grafana app pushes" "${ROOT_DIR}/bin/ci-apps.sh" \
-    --policy-only "$(PUSHED_GRAFANA='' app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}" |
-        cluster claude-no-grafana-app)"
-if ! grep -q "reads its Grafana token from Vault at apps/grafana/claude-grafana-viewer-token, which no grafana" \
+# The Claude agent runner sets' New Relic access, #405: newrelic [<key>] [<region>] < apps YAML adds the
+# claude-newrelic-api-key secret, its runner.envFromSecrets entry and CLAUDE_AGENT_NEWRELIC_REGION to each app whose
+# name matches the regular expression NR_APPS, every claude-* app when it is unset
+function newrelic() {
+    KEY="${1:-\${CLAUDE_NEWRELIC_API_KEY\}}" REGION="${2:-EU}" PATTERN="${NR_APPS:-^claude-}" yq '
+        (.spec.defaultValues.apps[] | select(.name | test(strenv(PATTERN)))) |= (
+            .secrets."claude-newrelic-api-key" = {"NEW_RELIC_API_KEY": strenv(KEY),
+                "CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID": "${NEWRELIC_ACCOUNT_ID}"} |
+            (.releases[] | select(.chart == "./local-cluster/apps/arc-runners/chart") | .values.runner) |= (
+                .envFromSecrets += ["claude-newrelic-api-key"] |
+                .extraEnv += [{"name": "CLAUDE_AGENT_NEWRELIC_REGION", "value": strenv(REGION)}]))'
+}
+# With no grafana app, as since New Relic replaced it, #405, an agent's Grafana settings point at nothing
+expect fail "a Claude agent runner set with Grafana settings in a cluster without a grafana app" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(PUSHED_GRAFANA='' app claude-example "${KIND_CLAUDE}" \
+        "${GRAFANA_SECRET}" | newrelic | cluster claude-no-grafana-app)"
+if ! grep -q "has Grafana settings, claude-grafana-viewer-token or CLAUDE_AGENT_GRAFANA_\*, but the cluster has no" \
     "${work}/output"; then
-    echo "FAIL: a Claude agent runner set whose Grafana token no grafana app pushes: not reported" >&2
+    echo "FAIL: a Claude agent runner set with Grafana settings without a grafana app: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# KIND_CLAUDE without its Grafana settings, as the clusters' agents have had since #405
+NO_GRAFANA_CLAUDE="$(PUSHED_GRAFANA='' app claude-example "${KIND_CLAUDE}" |
+    yq '(.spec.defaultValues.apps[0].releases[0].values.runner) |= (
+        .envFromSecrets = [.envFromSecrets[] | select(. != "claude-grafana-viewer-token")] |
+        .extraEnv = [.extraEnv[] | select(.name | test("^CLAUDE_AGENT_GRAFANA_") | not)] | del(.hostAliases))')"
+expect pass "a Claude agent runner set with New Relic and no Grafana, in a cluster without a grafana app" \
+    "${ROOT_DIR}/bin/ci-apps.sh" "$(newrelic <<<"${NO_GRAFANA_CLAUDE}" | cluster claude-newrelic-only)"
+expect fail "a Claude agent runner set with neither Grafana nor New Relic, in a cluster without a grafana app" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(cluster claude-no-observability <<<"${NO_GRAFANA_CLAUDE}")"
+if ! grep -q "with no grafana app, every one needs, the agent has no New Relic access" "${work}/output"; then
+    echo "FAIL: a Claude agent runner set with neither Grafana nor New Relic: not reported" >&2
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi
@@ -465,18 +492,6 @@ expect fail "a Claude agent runner set with Grafana's ingress and no customCA" "
 expect fail "a Claude agent runner set with Grafana's ingress and no CLAUDE_AGENT_GRAFANA_CA_FILE" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "${KIND_CLAUDE/${GRAFANA_CA_FILE}/}" "${GRAFANA_SECRET}" | cluster claude-no-ca-file)"
-# The Claude agent runner sets' New Relic access, #405: newrelic [<key>] [<region>] < apps YAML adds the
-# claude-newrelic-api-key secret, its runner.envFromSecrets entry and CLAUDE_AGENT_NEWRELIC_REGION to each app whose
-# name matches the regular expression NR_APPS, every claude-* app when it is unset
-function newrelic() {
-    KEY="${1:-\${CLAUDE_NEWRELIC_API_KEY\}}" REGION="${2:-EU}" PATTERN="${NR_APPS:-^claude-}" yq '
-        (.spec.defaultValues.apps[] | select(.name | test(strenv(PATTERN)))) |= (
-            .secrets."claude-newrelic-api-key" = {"NEW_RELIC_API_KEY": strenv(KEY),
-                "CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID": "${NEWRELIC_ACCOUNT_ID}"} |
-            (.releases[] | select(.chart == "./local-cluster/apps/arc-runners/chart") | .values.runner) |= (
-                .envFromSecrets += ["claude-newrelic-api-key"] |
-                .extraEnv += [{"name": "CLAUDE_AGENT_NEWRELIC_REGION", "value": strenv(REGION)}]))'
-}
 NR_APP="$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}")"
 expect pass "Claude agent runner sets with New Relic access" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(newrelic <<<"${NR_APP}" | cluster claude-newrelic)"
@@ -1783,11 +1798,10 @@ a deploy script that isn't executable|{postScript: bin/apps/plain.sh}
 a deploy script that fails shellcheck|{postScript: bin/apps/bad.sh}
 CASES
 app example "" | yq '.spec.defaultValues.apps[0].deploy.postScript = "bin/apps/post.sh"' > "${work}/hooks-no-git.yaml"
-app example "" | yq '.spec.defaultValues.apps[0].deploy.postScript = "bin/apps/grafana-post.sh"' > "${work}/hooks-no-git-repo.yaml"
 expect fail "deploy scripts in an apps.yaml outside a git repository" env -u CI_APPS_REPO \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${work}/hooks-no-git.yaml"
 expect pass "deploy scripts in an apps.yaml copied from the repository, with CI_APPS_REPO" \
-    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${work}/hooks-no-git-repo.yaml"
+    env CI_APPS_REPO="${hooks_repo}" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "${work}/hooks-no-git.yaml"
 
 # bin/ci-runner-scale-sets.sh: the repository's scale set names are unique and every kind one has an aws- one, the
 # same name in two clusters, a kind scale set without an aws- one, or a runner set without a name, fail

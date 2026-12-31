@@ -85,9 +85,9 @@ expect fail "a policy no pin uses" --offline \
 # Flux's own setters, image-automation-controller cloned once
 export IAC_DIR="${work}/image-automation-controller"
 expect pass "the repository's files, with Flux's setters" $(fixture setters-ok)
-expect fail "a blank line, which Flux's setters remove" $(fixture blank-line '' '0,/^      - name: otel$/s||\n      - name: otel|')
+expect fail "a blank line, which Flux's setters remove" $(fixture blank-line '' '0,/^      - name: nr-agent$/s||\n      - name: nr-agent|')
 expect fail "two spaces before a comment, which Flux's setters make one" \
-    $(fixture two-spaces '' 's|^\(            timeout: 10m\) # |\1  # |')
+    $(fixture two-spaces '' '0,/^\(              minRunners: 0\) # /s||\1  # |')
 }
 
 if [[ "${failures}" -gt 0 ]]; then
