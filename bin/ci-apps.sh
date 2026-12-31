@@ -666,6 +666,85 @@ function nr_agent_logs() {
             (.values.logs.namespaces // [] | join(" "))] | @tsv' "${apps}" | tr '\t' '\037')
 }
 
+# app_namespaces <apps.yaml>: no two apps share a namespace, as mac-k8s's apps ResourceSet makes a namespace-<namespace>
+# Kustomization, a SecretStore and a Vault role for each app's namespace, so a second app in it would clash, #405
+function app_namespaces() {
+    local apps="$1" dup
+    dup="$(yq -r '[.spec.defaultValues.apps // [] | .[] | .namespace] | group_by(.) | .[] | select(length > 1) | .[0]' \
+        "${apps}")"
+    [[ -z "${dup}" ]] || while read -r ns; do
+        fail "${apps}: more than one app has namespace ${ns}, $(NS="${ns}" yq -r '[.spec.defaultValues.apps[] |
+            select(.namespace == strenv(NS)) | .name] | join(", ")' "${apps}"), give each app its own"
+    done <<<"${dup}"
+}
+
+# infra_depends <apps.yaml> <cluster-config.yaml>: an app's infra, its Terraform objects, dependsOn the Kustomization
+# that deploys tofu-controller on the cluster, so its Terraform objects aren't applied before their CRD: tofu-controller
+# on a kind cluster, which mac-k8s's setup.sh writes when an app has infra, pc-dae-gitops/mac-k8s#229, core-eks on an
+# EKS cluster, and infra.path is set, #405
+function infra_depends() {
+    local apps="$1" kind want app path depends
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    want="core-eks"
+    [[ "${kind}" != "true" ]] || want="tofu-controller"
+    # shellcheck disable=SC2016 # yq expression
+    while IFS=$'\037' read -r app path depends; do
+        [[ -n "${app}" ]] || continue
+        [[ -n "${path}" ]] || fail "${apps}: ${app}'s infra has no path"
+        grep -qxF "${want}" <<<"${depends// /$'\n'}" ||
+            fail "${apps}: ${app}'s infra.dependsOn doesn't have ${want}, which deploys tofu-controller on this cluster"
+    done < <(yq -r '.spec.defaultValues.apps // [] | .[] | select(.infra != null) |
+        [.name, (.infra.path // ""), (.infra.dependsOn // [] | join(" "))] | @tsv' "${apps}" | tr '\t' '\037')
+}
+
+# infra <apps.yaml> <app index> <cluster-config.yaml>: an app's infra, the manifests at infra.path in its source
+# repository at its sourceBranch, built with kubectl kustomize and substituted as the apps ResourceSet's <app>-infra
+# Kustomization does, with appName, nameSpace and sourceBranch, the cluster-config and, when the cluster's flux folder
+# has one, tf-config, then validated with kubeconform, #405. A variable with no value and no default fails the check
+function infra() {
+    local apps="$1" app_index="$2" cluster_config="$3" prefix app namespace path server org repository branch repo
+    local dir tf_config
+    prefix=".spec.defaultValues.apps[${app_index}]"
+    app="$(yq -r "${prefix}.name" "${apps}")"
+    namespace="$(yq -r "${prefix}.namespace" "${apps}")"
+    path="$(yq -r "${prefix}.infra.path // \"\"" "${apps}")"
+    path="${path#./}"
+    server="$(yq -r "${prefix}.source.sourceGitServer // \"github.com\"" "${apps}")"
+    org="$(yq -r "${prefix}.source.sourceGitHubOrg // \"\"" "${apps}")"
+    repository="$(yq -r "${prefix}.source.sourceGitHubRepo // \"\"" "${apps}")"
+    branch="$(yq -r "${prefix}.source.sourceBranch // \"main\"" "${apps}")"
+    if [[ -z "${org}" || -z "${repository}" ]]; then
+        fail "${apps}: ${app} has infra but no source repository, sourceGitHubOrg and sourceGitHubRepo"
+        return
+    fi
+    echo "--- ${apps}: ${app}, infra ${path}, ${org}/${repository} ${branch}"
+    if ! repo="$(source_repo "${server}" "${org}" "${repository}" "${branch}")" || [[ ! -d "${repo}/${path}" ]]; then
+        fail "${apps}: ${app}'s infra.path, ${path}, isn't in ${org}/${repository} at ${branch}"
+        return
+    fi
+    dir="${work}/${app}-infra"
+    mkdir -p "${dir}"
+    yq -o json '.data // {}' "${cluster_config}" > "${dir}/cluster-config.json"
+    tf_config="$(dirname "${cluster_config}")/tf-config.yaml"
+    if [[ -f "${tf_config}" ]]; then
+        yq -o json '.data // {}' "${tf_config}" > "${dir}/tf-config.json"
+    else
+        echo '{}' > "${dir}/tf-config.json"
+    fi
+    jq -s --arg app "${app}" --arg namespace "${namespace}" --arg branch "${branch}" \
+        '.[0] * .[1] * {"appName": $app, "nameSpace": $namespace, "sourceBranch": $branch}' \
+        "${dir}/cluster-config.json" "${dir}/tf-config.json" > "${dir}/variables.json"
+    if ! kubectl kustomize "${repo}/${path}" > "${dir}/built.yaml" 2> "${dir}/kustomize.log"; then
+        fail "${apps}: ${app}'s infra, ${path}, doesn't build: $(head -3 "${dir}/kustomize.log")"
+        return
+    fi
+    if ! substitute "${dir}/variables.json" < "${dir}/built.yaml" > "${dir}/infra.yaml"; then
+        fail "${apps}: ${app}'s infra, ${path}, has a variable with no value"
+        return
+    fi
+    kubeconform_check "${dir}/infra.yaml" || fail "${apps}: ${app}'s infra, ${path}, isn't valid"
+}
+
 # pushed_secrets <apps.yaml>: when an app has a { pushed: true } secret, e.g. the grafana app's Claude agent token, #330,
 # when rendered, or with MAC_K8S_DIR set, mac-k8s's deploy-apps.sh and apps ResourceSet know the marker: an older
 # deploy-apps.sh would write no policy for it, so the PushSecret is refused, and an older ResourceSet would render an
@@ -1965,6 +2044,8 @@ for apps in "${apps_files[@]}"; do
         claude_access "${apps}" "${cluster_config}"
         claude_newrelic "${apps}"
         nr_agent_logs "${apps}"
+        app_namespaces "${apps}"
+        infra_depends "${apps}" "${cluster_config}"
         pushed_secrets "${apps}"
         session_store "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"
@@ -1984,6 +2065,9 @@ for apps in "${apps_files[@]}"; do
 
     app_count="$(yq '.spec.defaultValues.apps // [] | length' "${apps}")"
     for ((a = 0; a < app_count; a++)); do
+        if [[ "$(yq ".spec.defaultValues.apps[${a}].infra != null" "${apps}")" == "true" ]]; then
+            infra "${apps}" "${a}" "${cluster_config}"
+        fi
         release_count="$(yq ".spec.defaultValues.apps[${a}].releases // [] | length" "${apps}")"
         for ((r = 0; r < release_count; r++)); do
             if [[ "$(yq -r ".spec.defaultValues.apps[${a}].releases[${r}].chart" "${apps}")" == "${ARC_RUNNERS_CHART}" ]]; then
