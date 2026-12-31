@@ -348,8 +348,8 @@ image-automation-controller writes the versions at the setter markers, comments 
 3. Set its App ID and private key in your bash profile, e.g. `.bash_creds.sh`, and run mac-k8s's `bin/secrets.sh`, which writes them to Vault as `github-image-automation`, with `GITHUB_MGMT_ORG` as the account it is installed on, so no installation ID is needed, see [pc-dae-gitops/mac-k8s#230](https://github.com/pc-dae-gitops/mac-k8s/issues/230):
 
    ```bash
-   export GITHUB_FLUX_IMAGE_APP_ID=...
-   export GITHUB_FLUX_IMAGE_APP_PRIVATE_KEY="$(cat .../pc-dae-flux-image-updates.<date>.private-key.pem)"
+   export GITHUB_FLUX_AUTOMATION_APP_ID=...
+   export GITHUB_FLUX_AUTOMATION_APP_PRIVATE_KEY="$(cat .../pc-dae-flux-image-updates.<date>.private-key.pem)"
    ```
 
 The `github-image-automation` ExternalSecret in `flux-system` then syncs within 5 minutes. Until then it, the `image-updates` GitRepository and the ImageUpdateAutomation aren't ready, and nothing is pushed. To check it on the kind cluster:

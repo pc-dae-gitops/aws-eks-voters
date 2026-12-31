@@ -15,10 +15,10 @@
 # only on this repository, and in the bypass list of the default branch's ruleset, "Default branch: reviewed pull
 # requests", so it can push to main without a pull request, see README.md's Image updates section. Its App ID, private
 # key and the account it is installed on are in Vault, at github-image-automation, which mac-k8s's bin/secrets.sh
-# writes from GITHUB_FLUX_IMAGE_APP_ID, GITHUB_FLUX_IMAGE_APP_PRIVATE_KEY and GITHUB_MGMT_ORG, and Flux's Vault policy
-# reads. Until then the ExternalSecret, the GitRepository and the ImageUpdateAutomation aren't ready, and nothing is
-# pushed, see pc-dae-gitops/mac-k8s#230. This Kustomization has no postBuild substitution, so the Vault key has no vaultSecretsPrefix, which is empty
-# on this cluster
+# writes from GITHUB_FLUX_AUTOMATION_APP_ID, GITHUB_FLUX_AUTOMATION_APP_PRIVATE_KEY and GITHUB_MGMT_ORG, and Flux's
+# Vault policy reads. Until then the ExternalSecret, the GitRepository and the ImageUpdateAutomation aren't ready, and
+# nothing is pushed, see pc-dae-gitops/mac-k8s#230. This Kustomization has no postBuild substitution, so the Vault key
+# has no vaultSecretsPrefix, which is empty on this cluster
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
 metadata:
