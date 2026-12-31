@@ -507,8 +507,38 @@ function nr_agent() {
             "values": {"logs": (strenv(LOGS) | from_yaml), "nri-bundle": {"global": {"cluster": "example"}}}}]}]'
 }
 NR_AGENT_BASE="$(app example "")"
+# The kind cluster's nr-agent logs.excludeLines, which drop the lines below warn, #405
+NR_AGENT_LINES="$(yq -o json -I 0 '.spec.defaultValues.apps[] | select(.name == "nr-agent") | .releases[0].values.logs.excludeLines' \
+    "${ROOT_DIR}/local-cluster/apps/inputs/apps.yaml")"
 expect pass "an nr-agent release that sends the platform's logs" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
-    "$(nr_agent '{excludeNamespaces: [kube-public, newrelic, otel]}' <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs)"
+    "$(nr_agent "{excludeNamespaces: [kube-public, newrelic, otel], excludeLines: ${NR_AGENT_LINES}}" \
+        <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs)"
+expect fail "an nr-agent release with the chart's default logs.excludeLines, which send info lines" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(nr_agent '{excludeNamespaces: [newrelic]}' <<<"${NR_AGENT_BASE}" |
+        cluster nr-agent-lines-default)"
+if ! grep -q "doesn't set logs.excludeLines" "${work}/output"; then
+    echo "FAIL: an nr-agent release with the chart's default logs.excludeLines: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# Only the chart's debug and trace pattern: the info lines are kept
+expect fail "an nr-agent release whose logs.excludeLines keep info lines" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(nr_agent "{excludeNamespaces: [newrelic], excludeLines: [$(yq -o json -I 0 '.[0]' <<<"${NR_AGENT_LINES}")]}" \
+        <<<"${NR_AGENT_BASE}" | cluster nr-agent-lines-info)"
+if ! grep -q "keeps '2026-12-31T12:34:04.275Z \[INFO\]" "${work}/output"; then
+    echo "FAIL: an nr-agent release whose logs.excludeLines keep info lines: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+# A case insensitive info word also drops error lines that mention info
+expect fail "an nr-agent release whose logs.excludeLines drop error lines" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(nr_agent "{excludeNamespaces: [newrelic], excludeLines: $(yq -o json -I 0 '. + ["(?i)\\sinfo\\s"]' \
+        <<<"${NR_AGENT_LINES}")}" <<<"${NR_AGENT_BASE}" | cluster nr-agent-lines-error)"
+if ! grep -q "drops '2026-12-31T12:34:04.275Z \[ERROR\] core: failed to get info about the lease'" "${work}/output"; then
+    echo "FAIL: an nr-agent release whose logs.excludeLines drop error lines: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
 expect fail "an nr-agent release with the chart's default logs.excludeNamespaces" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(nr_agent '{}' <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs-default)"
 expect fail "an nr-agent release that excludes flux-system's logs" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \

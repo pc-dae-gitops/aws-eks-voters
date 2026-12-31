@@ -666,6 +666,63 @@ function nr_agent_logs() {
             (.values.logs.namespaces // [] | join(" "))] | @tsv' "${apps}" | tr '\t' '\037')
 }
 
+# nr_agent_log_lines <apps.yaml>: each nr-agent release sets logs.excludeLines, which replace the chart's, and they drop
+# the sample lines below warn and keep the warn, error and unlevelled ones, in each format the cluster's logs have, so
+# New Relic gets warn and above, as issue #405 asks, and its log alerts still see every warning and error. Matched with
+# Python's re, whose syntax these patterns share with Fluent Bit's Onigmo
+function nr_agent_log_lines() {
+    local apps="$1" release set
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\037' read -r release set; do
+        [[ -n "${release}" ]] || continue
+        if [[ "${set}" != "true" ]]; then
+            fail "${apps}: ${release} doesn't set logs.excludeLines, the chart's default sends info lines to New Relic"
+            continue
+        fi
+        RELEASE="${release}" CHART="${NR_AGENT_CHART}" yq -o json '.spec.defaultValues.apps // [] | .[] | . as $app |
+            .releases // [] | .[] | select(.chart == strenv(CHART) and $app.name + ", release " + .name ==
+            strenv(RELEASE)) | .values.logs.excludeLines' "${apps}" | python3 -I -c '
+import json, re, sys
+patterns = [re.compile(p) for p in json.load(sys.stdin)]
+ESC = "\x1b"
+dropped = [
+    "{\"level\":\"info\",\"ts\":\"2026-12-31T12:34:07Z\",\"msg\":\"Reconciliation finished\"}",
+    "level=info ts=2026-12-31T12:33:59Z caller=instance.go:652 msg=\"completed block\"",
+    "2026-12-31T12:34:04.275Z [INFO]  expiration: revoked lease: lease_id=auth/kubernetes/login/h1",
+    "2026-12-31T12:34:07Z\tINFO\tlistener-app.listener\tGetting next message\t{\"lastMessageID\": 1}",
+    "2026-12-31T12:12:59.722Z  INFO 1 --- [voters-api] [nio-8080-exec-1] o.s.web.servlet.DispatcherServlet : Completed",
+    "2026-12-31 12:34:25,611 INFO claude_orchestrator.sessions: \"GET /v1/sessions/1 HTTP/1.1\" 404 -",
+    ESC + "[90m2026-12-31T12:34:22Z" + ESC + "[0m " + ESC + "[32mINF" + ESC + "[0m warnings.go:107 > Warning: deprecated",
+    "I1231 12:34:25.889990       1 main.go:320] Handling node with IPs: map[172.18.0.3:{}]",
+    "2026-12-31 12:15:28.946 UTC [24] LOG:  checkpoint complete: wrote 116 buffers",
+    "level=debug msg=\"cache hit\"",
+    "10.244.0.1 - - [31/Dec/2026:12:00:00 +0000] \"GET /healthz HTTP/1.1\" 200 2",
+]
+kept = [
+    "{\"level\":\"error\",\"ts\":\"2026-12-31T12:34:07Z\",\"msg\":\"Reconciliation failed\"}",
+    "level=warn ts=2026-12-31T12:33:59Z msg=\"slow block\"",
+    "2026-12-31T12:34:04.275Z [WARN]  core: lease renewal failed",
+    "2026-12-31T12:34:04.275Z [ERROR] core: failed to get info about the lease",
+    "2026-12-31T12:34:07Z\tERROR\tlistener-app.listener\tFailed to get the next message",
+    "2026-12-31T12:12:59.722Z  WARN 1 --- [voters-api] [main] o.h.e.j.e.i.JdbcEnvironmentInitiator : Slow",
+    "2026-12-31 12:34:25,611 ERROR claude_orchestrator.orchestrator: run failed, see the info below",
+    ESC + "[90m2026-12-31T12:34:22Z" + ESC + "[0m " + ESC + "[33mWRN" + ESC + "[0m policy failed",
+    "W1231 12:34:25.889990       1 reflector.go:561] failed to list: forbidden",
+    "E1231 12:34:25.889990       1 controller.go:114] error syncing: info not found",
+    "2026-12-31 12:15:28.946 UTC [24] ERROR:  relation \"voters\" does not exist",
+    "2026-12-31 12:34:22Z: Job yaml completed with result: Failed",
+]
+bad = ["drops " + repr(line) for line in kept if any(p.search(line) for p in patterns)]
+bad += ["keeps " + repr(line) for line in dropped if not any(p.search(line) for p in patterns)]
+if bad:
+    sys.exit("\n".join(bad))
+' || fail "${apps}: ${release}'s logs.excludeLines don't drop only the lines below warn"
+    done < <(CHART="${NR_AGENT_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
+        [$app.name + ", release " + .name, ((.values.logs // {}) | has("excludeLines"))] | @tsv' "${apps}" |
+        tr '\t' '\037')
+}
+
 # app_namespaces <apps.yaml>: no two apps share a namespace, as mac-k8s's apps ResourceSet makes a namespace-<namespace>
 # Kustomization, a SecretStore and a Vault role for each app's namespace, so a second app in it would clash, #405
 function app_namespaces() {
@@ -2044,6 +2101,7 @@ for apps in "${apps_files[@]}"; do
         claude_access "${apps}" "${cluster_config}"
         claude_newrelic "${apps}"
         nr_agent_logs "${apps}"
+        nr_agent_log_lines "${apps}"
         app_namespaces "${apps}"
         infra_depends "${apps}" "${cluster_config}"
         pushed_secrets "${apps}"
