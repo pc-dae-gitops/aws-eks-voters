@@ -3,10 +3,11 @@
 # Tests bin/ci-image-automation.sh on copies of this repository's image-automation.yaml and apps.yaml files: they pass,
 # and a change that breaks the automation fails, e.g. a pin without its marker, a marker naming no policy, a pin outside
 # its policy's major version or a pre-release pin, a policy that takes pre-releases or any major version, an automation
-# that pushes to the default branch, and, with Flux's own setters, an apps.yaml the automation would reformat.
+# that pushes to another branch or with another App's secret, and, with Flux's own setters, an apps.yaml the automation
+# would reformat.
 # Needs yq, jq, git and go, and the network for the setters' cases, which clone fluxcd/image-automation-controller once.
 # Usage: bin/ci-image-automation-test.sh
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -63,8 +64,12 @@ expect fail "a policy without the x.y.z filterTags" --offline \
     $(fixture no-filter "/filterTags:/,/pattern:/d")
 expect fail "a policy the automation's policySelector doesn't select" --offline \
     $(fixture unselected '0,/^    image-automation: aws-eks-voters$/{/^    image-automation: aws-eks-voters$/d}')
-expect fail "an automation that pushes to the default branch" --offline \
-    $(fixture push-main 's|branch: flux/image-updates|branch: main|')
+expect fail "an automation that pushes to another branch" --offline \
+    $(fixture push-branch 's|^      branch: main$|      branch: flux/image-updates|')
+expect fail "an automation that pushes with the alerts App's secret" --offline \
+    $(fixture alerts-app '/secretRef:/{n;s|github-image-automation|github-alerts|}')
+expect fail "an ExternalSecret that reads another Vault key" --offline \
+    $(fixture other-key 's|^        key: github-image-automation$|        key: github-alerts|')
 expect fail "a policy no pin uses" --offline \
     $(fixture unused '' 's| # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}||')
 

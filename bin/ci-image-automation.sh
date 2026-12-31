@@ -3,8 +3,10 @@
 # Checks Flux image automation, local-cluster/flux/image-automation.yaml, issue #409, and the pins it updates in the
 # apps.yaml files:
 #  - one ImageUpdateAutomation, Setters strategy, that checks out the cluster-config's GitHubBranch of a GitRepository
-#    in the file for this repository, ${GitHubOrg}/${GitHubRepo}, and pushes to another branch, as the default branch
-#    needs a reviewed pull request, and whose policySelector selects every ImagePolicy
+#    in the file for this repository, ${GitHubOrg}/${GitHubRepo}, and pushes to that branch, and whose policySelector
+#    selects every ImagePolicy. The GitRepository authenticates as the automation's own GitHub App, provider github,
+#    with the secret of an ExternalSecret in the file that reads github-image-automation from Vault, not another
+#    App's, e.g. the alerts App's github-alerts, as the automation's App is in the default branch ruleset's bypass list
 #  - every ImagePolicy uses an ImageRepository in the file, filterTags '^[0-9]+\.[0-9]+\.[0-9]+$', x.y.z releases only,
 #    and a semver range '<major>.x', so a new major version, which may break the configuration, is a pull request of
 #    its own
@@ -23,7 +25,7 @@
 #   Default: local-cluster/flux/image-automation.yaml, local-cluster/apps/inputs/apps.yaml and
 #   target-cluster/apps/inputs/apps.yaml. The cluster-config.yaml next to the automation file gives the repository.
 #   IAC_DIR, a clone of fluxcd/image-automation-controller at IAC_VERSION, saves cloning it.
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -81,8 +83,14 @@ else
     push="$(jq -r '.spec.git.push.branch' <<<"${iua}")"
     [[ "${checkout}" == "${branch}" ]] ||
         fail "the ImageUpdateAutomation checks out ${checkout}, not the cluster's branch, ${branch}"
-    if [[ "${push}" == "null" || "${push}" == "${branch}" ]]; then
-        fail "the ImageUpdateAutomation pushes to ${branch}, which needs a reviewed pull request, push to another branch"
+    [[ "${push}" == "${branch}" ]] ||
+        fail "the ImageUpdateAutomation pushes to ${push}, not the branch it checks out, ${branch}, issue #409"
+    secret="$(jq -r --arg n "${source_name}" '.[] | select(.kind == "GitRepository" and .metadata.name == $n) |
+        if .spec.provider == "github" then .spec.secretRef.name else "" end' "${work}/automation.json")"
+    if [[ -z "${secret}" ]] || ! jq -e --arg s "${secret}" 'any(.[]; .kind == "ExternalSecret" and
+            .metadata.namespace == "flux-system" and .spec.target.name == $s and
+            .spec.dataFrom == [{extract: {key: "github-image-automation"}}])' "${work}/automation.json" >/dev/null; then
+        fail "the ImageUpdateAutomation's GitRepository doesn't use provider github with the secret of an ExternalSecret in ${automation} that reads github-image-automation from Vault, the automation's own GitHub App"
     fi
     [[ "$(jq -r '.spec.update.strategy' <<<"${iua}")" == "Setters" ]] ||
         fail "the ImageUpdateAutomation's update strategy isn't Setters"

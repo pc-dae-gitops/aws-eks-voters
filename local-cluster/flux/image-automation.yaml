@@ -1,21 +1,43 @@
 # Flux image automation, issue #409: the kind cluster's image-reflector-controller lists the release tags of the images
-# the clusters' apps pin, and image-automation-controller commits the latest release that each ImagePolicy allows to the
-# flux/image-updates branch of this repository, at the pins marked {"$imagepolicy": "flux-system:<policy>[:tag]"} in
-# local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. The default branch needs a reviewed
-# pull request, so the automation never pushes to main: .github/workflows/image-updates.yaml opens a pull request from
-# the branch, CI checks the new versions, e.g. that every voters image has the tag, and a human approves it. Only the
-# kind cluster runs this, it updates both clusters' pins, so the EKS cluster gets the same versions.
+# the clusters' apps pin, and image-automation-controller commits the latest release that each ImagePolicy allows
+# straight to main, at the pins marked {"$imagepolicy": "flux-system:<policy>[:tag]"} in
+# local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. Flux then deploys it, and the CI
+# workflow checks the commit on main, e.g. that every voters image has the tag. Only the kind cluster runs this, it
+# updates both clusters' pins, so the EKS cluster gets the same versions.
 #
 # Each policy takes x.y.z releases only, no pre-releases, e.g. the 1.3.0-claude-issue-48-... tags pull request builds
-# push, and only within the pinned major version: a new major version breaks the configuration or the behaviour that
-# the apps rely on, see https://semver.org, so raising it is a pull request of its own, which changes the pin and, when
-# it is needed, the configuration with it, and then the policy's range.
+# push, and only within the pinned major version: a new release must work with the apps' current configuration, and a
+# new major version breaks the configuration or the behaviour that the apps rely on, see https://semver.org, so raising
+# it is a pull request of its own, which changes the pin, the configuration with it, and the policy's range.
 # bin/ci-image-automation.sh checks the policies, the markers and that every pin is in its policy's range.
 #
-# The automation pushes with the alerts GitHub App, the github-alerts secret, see mac-k8s's alerts/README.md: it has
-# Contents read and write on the configuration repositories only, and the default branch's ruleset still stops it
-# changing main. A cluster without the alerts App has no github-alerts secret, so the image-updates GitRepository and
-# the ImageUpdateAutomation aren't ready, and nothing is pushed.
+# The automation pushes as its own GitHub App, with only the Repository permission Contents: read and write, installed
+# only on this repository, and in the bypass list of the default branch's ruleset, "Default branch: reviewed pull
+# requests", so it can push to main without a pull request, see README.md's Image updates section. Its App ID, private
+# key and the account it is installed on are in Vault, at github-image-automation, which mac-k8s's bin/secrets.sh
+# writes from GITHUB_FLUX_IMAGE_APP_ID, GITHUB_FLUX_IMAGE_APP_PRIVATE_KEY and GITHUB_MGMT_ORG, and Flux's Vault policy
+# reads. Until then the ExternalSecret, the GitRepository and the ImageUpdateAutomation aren't ready, and nothing is
+# pushed, see pc-dae-gitops/mac-k8s#230. This Kustomization has no postBuild substitution, so the Vault key has no vaultSecretsPrefix, which is empty
+# on this cluster
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: github-image-automation
+  namespace: flux-system
+spec:
+  refreshInterval: 5m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault
+  target:
+    name: github-image-automation
+    creationPolicy: Owner
+  # githubAppID, githubAppPrivateKey and githubAppInstallationOwner, so source-controller and
+  # image-automation-controller look the installation up from the owner, no installation ID is needed
+  dataFrom:
+    - extract:
+        key: github-image-automation
+---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
@@ -28,7 +50,7 @@ spec:
     branch: main
   provider: github
   secretRef:
-    name: github-alerts
+    name: github-image-automation
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageUpdateAutomation
@@ -47,10 +69,10 @@ spec:
     checkout:
       ref:
         branch: main
-    # Force pushed, image-automation-controller's GitForcePushBranch default: the branch is always main plus the latest
-    # updates, and an update that has merged leaves nothing to push
+    # The branch it checked out, a fast-forward push: when main has moved on since, the push fails and the next run
+    # starts again from the new main
     push:
-      branch: flux/image-updates
+      branch: main
     commit:
       author:
         name: fluxcdbot
