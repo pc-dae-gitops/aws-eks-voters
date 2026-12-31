@@ -1,5 +1,5 @@
 > **Classification:** Internal
-> **Document Status:** Draft v0.13
+> **Document Status:** Draft v0.14
 > **Review Status:** Unreviewed AI output
 
 # Template for deploying K8s Cluster
@@ -421,7 +421,7 @@ Run the checks locally the same way, e.g. `bin/ci-yaml.sh` and `bin/ci-apps.sh`,
 | AI Platform | Claude Code, through the Claude agent's GitHub Actions workflow |
 | Human Accountable | Paul Carlton |
 | Date of Generation | 23 December 2026, updated 31 December 2026 |
-| Document Status | Draft v0.13 |
+| Document Status | Draft v0.14 |
 | Review Status | Unreviewed AI output |
 | Classification | Internal |
 | Intended Audience and Distribution Scope | The maintainers of pc-dae-gitops/aws-eks-voters and its related repositories |
