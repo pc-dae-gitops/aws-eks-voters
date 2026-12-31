@@ -581,6 +581,57 @@ function claude_access() {
     done
 }
 
+# claude_newrelic <apps.yaml>: the Claude agent runner sets' read-only New Relic access, nr-query, #405 and
+# pc-dae-gitops/mac-k8s#226. Once any claude-* app's arc-runners chart release has it, every one does, so no agent is
+# left without it: a claude-newrelic-api-key secret, the path's basename, with NEW_RELIC_API_KEY, a ${...} reference to
+# an environment variable, never a value, and CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID, digits or a ${...} reference, the
+# secret in runner.envFromSecrets, and CLAUDE_AGENT_NEWRELIC_REGION, US or EU, in runner.extraEnv. The account ID isn't
+# also in runner.extraEnv, which would win over the secret's
+function claude_newrelic() {
+    local apps="$1" release secret key account env_from region env_account
+    # shellcheck disable=SC2016 # $app, $env and $values are yq variables
+    local rows
+    rows="$(CHART="${ARC_RUNNERS_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | select(.name | test("^claude-")) | . as $app | .releases // [] | .[] |
+        select(.chart == strenv(CHART)) | .values as $values | ($values.runner.extraEnv // []) as $env |
+        ([$app.secrets // {} | to_entries | .[] | select((.key | split("/") | .[-1]) == "claude-newrelic-api-key") |
+            .value] | .[0] // {}) as $secret |
+        [$app.name + ", release " + .name,
+            ([$app.secrets // {} | to_entries | .[] | select((.key | split("/") | .[-1]) == "claude-newrelic-api-key")] |
+                length > 0),
+            ($secret.NEW_RELIC_API_KEY // "" | tostring),
+            ($secret.CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID // "" | tostring),
+            ([$values.runner.envFromSecrets // [] | .[] | select(. == "claude-newrelic-api-key")] | length > 0),
+            ([$env[] | select(.name == "CLAUDE_AGENT_NEWRELIC_REGION") | .value // ""] | .[0] // "" | tostring),
+            ([$env[] | select(.name == "CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID")] | length > 0)] | @tsv' "${apps}" |
+        tr '\t' '\037')"
+    # Nothing to check until a claude-* app has some of it
+    awk -F $'\037' '$2 == "true" || $5 == "true" || $6 != "" || $7 == "true" { found = 1 } END { exit !found }' \
+        <<<"${rows}" || return 0
+    while IFS=$'\037' read -r release secret key account env_from region env_account; do
+        [[ -n "${release}" ]] || continue
+        if [[ "${secret}" != "true" ]]; then
+            fail "${apps}: ${release} has no claude-newrelic-api-key secret, as the other claude-* apps have, the agent" \
+                "has no New Relic access"
+            continue
+        fi
+        [[ "${key}" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}$ ]] ||
+            fail "${apps}: ${release}'s claude-newrelic-api-key NEW_RELIC_API_KEY isn't a \${...} reference to an" \
+                "environment variable, e.g. \${CLAUDE_NEWRELIC_API_KEY}, never put the key in the file"
+        [[ "${account}" =~ ^([0-9]+|\$\{[A-Za-z_][A-Za-z0-9_]*\})$ ]] ||
+            fail "${apps}: ${release}'s claude-newrelic-api-key CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID, ${account:-unset}, isn't" \
+                "an account ID or a \${...} reference, e.g. \${NEWRELIC_ACCOUNT_ID}"
+        [[ "${env_from}" == "true" ]] ||
+            fail "${apps}: ${release} doesn't have claude-newrelic-api-key in runner.envFromSecrets"
+        [[ "${region}" == "US" || "${region}" == "EU" ]] ||
+            fail "${apps}: ${release} doesn't set CLAUDE_AGENT_NEWRELIC_REGION in runner.extraEnv to US or EU," \
+                "${region:-unset}"
+        [[ "${env_account}" != "true" ]] ||
+            fail "${apps}: ${release} sets CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID in runner.extraEnv, which wins over the" \
+                "claude-newrelic-api-key secret's, set it in the secret only"
+    done <<<"${rows}"
+}
+
 # pushed_secrets <apps.yaml>: when an app has a { pushed: true } secret, e.g. the grafana app's Claude agent token, #330,
 # when rendered, or with MAC_K8S_DIR set, mac-k8s's deploy-apps.sh and apps ResourceSet know the marker: an older
 # deploy-apps.sh would write no policy for it, so the PushSecret is refused, and an older ResourceSet would render an
@@ -1878,6 +1929,7 @@ for apps in "${apps_files[@]}"; do
         cache "${apps}" "${cluster_config}"
         target_reader "${apps}" "${cluster_config}"
         claude_access "${apps}" "${cluster_config}"
+        claude_newrelic "${apps}"
         pushed_secrets "${apps}"
         session_store "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"

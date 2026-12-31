@@ -465,6 +465,38 @@ expect fail "a Claude agent runner set with Grafana's ingress and no customCA" "
 expect fail "a Claude agent runner set with Grafana's ingress and no CLAUDE_AGENT_GRAFANA_CA_FILE" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(app claude-example "${KIND_CLAUDE/${GRAFANA_CA_FILE}/}" "${GRAFANA_SECRET}" | cluster claude-no-ca-file)"
+# The Claude agent runner sets' New Relic access, #405: newrelic [<key>] [<region>] < apps YAML adds the
+# claude-newrelic-api-key secret, its runner.envFromSecrets entry and CLAUDE_AGENT_NEWRELIC_REGION to each app whose
+# name matches the regular expression NR_APPS, every claude-* app when it is unset
+function newrelic() {
+    KEY="${1:-\${CLAUDE_NEWRELIC_API_KEY\}}" REGION="${2:-EU}" PATTERN="${NR_APPS:-^claude-}" yq '
+        (.spec.defaultValues.apps[] | select(.name | test(strenv(PATTERN)))) |= (
+            .secrets."claude-newrelic-api-key" = {"NEW_RELIC_API_KEY": strenv(KEY),
+                "CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID": "${NEWRELIC_ACCOUNT_ID}"} |
+            (.releases[] | select(.chart == "./local-cluster/apps/arc-runners/chart") | .values.runner) |= (
+                .envFromSecrets += ["claude-newrelic-api-key"] |
+                .extraEnv += [{"name": "CLAUDE_AGENT_NEWRELIC_REGION", "value": strenv(REGION)}]))'
+}
+NR_APP="$(app claude-example "${KIND_CLAUDE}" "${GRAFANA_SECRET}")"
+expect pass "Claude agent runner sets with New Relic access" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(newrelic <<<"${NR_APP}" | cluster claude-newrelic)"
+expect fail "a Claude agent runner set with a New Relic key in the file" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(newrelic NRAK-EXAMPLE <<<"${NR_APP}" | cluster claude-newrelic-literal-key)"
+expect fail "a Claude agent runner set with a New Relic region that isn't US or EU" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(newrelic '' APAC <<<"${NR_APP}" | cluster claude-newrelic-region)"
+expect fail "a Claude agent runner set without claude-newrelic-api-key in runner.envFromSecrets" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only "$(newrelic <<<"${NR_APP}" |
+        yq 'del(.spec.defaultValues.apps[].releases[].values.runner.envFromSecrets[] |
+            select(. == "claude-newrelic-api-key"))' | cluster claude-newrelic-env-from)"
+NR_TWO="$(yq '.spec.defaultValues.apps += [.spec.defaultValues.apps[0] | .name = "claude-other" |
+    .namespace = "claude-other"]' <<<"${NR_APP}")"
+expect fail "a Claude agent runner set without New Relic access when another has it" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(NR_APPS='^claude-example$' newrelic <<<"${NR_TWO}" | cluster claude-newrelic-one)"
+if ! grep -q "claude-other, release .* has no claude-newrelic-api-key secret" "${work}/output"; then
+    echo "FAIL: a Claude agent runner set without New Relic access when another has it: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
 HTTP_CLAUDE="${KIND_CLAUDE/${CUSTOM_CA}/}"
 expect pass "a Claude agent runner set with Grafana's Service, over http, and no customCA" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
