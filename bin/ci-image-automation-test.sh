@@ -2,12 +2,13 @@
 
 # Tests bin/ci-image-automation.sh on copies of this repository's image-automation.yaml and apps.yaml files: they pass,
 # and a change that breaks the automation fails, e.g. a pin without its marker, a marker naming no policy, a pin outside
-# its policy's major version or a pre-release pin, a policy that takes pre-releases or any major version, an automation
+# its policy's major version or a pre-release pin, a voters image's tag with another image's marker or none, a marker on
+# the voters apps' shared votersImageTag, a policy not named after its image, a policy that takes pre-releases or any major version, an automation
 # that pushes to another branch or with another App's secret, and, with Flux's own setters, an apps.yaml the automation
 # would reformat.
 # Needs yq, jq, git and go, and the network for the setters' cases, which clone fluxcd/image-automation-controller once.
 # Usage: bin/ci-image-automation-test.sh
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
@@ -48,12 +49,20 @@ function fixture() {
 expect pass "the repository's files" --offline $(fixture ok)
 expect fail "a runnerImage without its marker" --offline \
     $(fixture no-marker '' '0,/runnerImage:/s| # {"$imagepolicy": "flux-system:arc-runner"}||')
-expect fail "a votersImageTag whose marker isn't :tag" --offline \
-    $(fixture whole-marker '' 's|flux-system:voters:tag|flux-system:voters|')
+expect fail "a votersApiImageTag whose marker isn't :tag" --offline \
+    $(fixture whole-marker '' 's|flux-system:voters-api:tag|flux-system:voters-api|')
+expect fail "a votersSimApiImageTag without its marker" --offline \
+    $(fixture voters-no-marker '' 's| # {"$imagepolicy": "flux-system:voters-sim-api:tag"}||')
+expect fail "a votersDbImageTag with another image's marker" --offline \
+    $(fixture voters-other-marker '' 's|flux-system:voters-db:tag|flux-system:voters-loader:tag|')
+expect fail "a votersImageTag with a marker, which would move every voters image" --offline \
+    $(fixture shared-marker '' 's|^\(          votersImageTag: "[0-9.]*"\)$|\1 # {"$imagepolicy": "flux-system:voters-api:tag"}|')
+expect fail "a policy that isn't named after its image" --offline \
+    $(fixture misnamed 's|image: docker.io/paulcarltondae/voters-loader|image: docker.io/paulcarltondae/voters-db|')
 expect fail "a marker naming a policy that isn't in the file" --offline \
     $(fixture unknown-policy '' 's|flux-system:claude-orchestrator:tag|flux-system:orchestrator:tag|')
-expect fail "a votersImageTag in the next major version" --offline \
-    $(fixture next-major '' 's|votersImageTag: "[0-9.]*"|votersImageTag: "2.0.0"|')
+expect fail "a votersApiImageTag in the next major version" --offline \
+    $(fixture next-major '' 's|votersApiImageTag: "[0-9.]*"|votersApiImageTag: "2.0.0"|')
 expect fail "a pre-release imageTag" --offline \
     $(fixture pre-release '' 's|imageTag: "\([0-9.]*\)"|imageTag: "\1-rc.1"|')
 expect fail "a runnerImage that isn't the ImageRepository's image" --offline \

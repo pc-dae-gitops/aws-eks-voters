@@ -14,7 +14,10 @@
 #    one. A :tag marker's value is an x.y.z tag, a whole image marker's <ImageRepository image>:<x.y.z>, in the
 #    policy's range, or the automation would move it to another major version
 #  - every arc-runners release's runnerImage has the arc-runner marker, every claude-orchestrator release's imageTag
-#    the claude-orchestrator:tag marker, and every pc-dae-voters/voters app's votersImageTag the voters:tag marker
+#    the claude-orchestrator:tag marker, and every pc-dae-voters/voters app's image tag, e.g. votersApiImageTag, the
+#    marker of its image's own policy, e.g. voters-api:tag, issue #433. Its votersImageTag, the tag of an image without
+#    its own setting, has no marker, as a release only pushes the images it changed, so one policy can't move them all
+#  - every ImagePolicy is named after its ImageRepository's image, e.g. voters-api for docker.io/paulcarltondae/voters-api
 #  - with Flux's own code, image-automation-controller at IAC_VERSION, the version the cluster runs: each policy picks
 #    the latest x.y.z release in its range from sample tags, not a pre-release, and the setters change only the marked
 #    lines, so the automation's commits don't reformat the files
@@ -25,13 +28,18 @@
 #   Default: local-cluster/flux/image-automation.yaml, local-cluster/apps/inputs/apps.yaml and
 #   target-cluster/apps/inputs/apps.yaml. The cluster-config.yaml next to the automation file gives the repository.
 #   IAC_DIR, a clone of fluxcd/image-automation-controller at IAC_VERSION, saves cloning it.
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." &>/dev/null && pwd)"
 IAC_VERSION="${IAC_VERSION:-v1.2.5}"
 TAG_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+$'
+# The voters apps' image tag settings, each the tag of the image of the same name, its policy, see the voters
+# repository's deploy/kind/README.md
+VOTERS_IMAGE_TAGS='{"votersApiImageTag": "voters-api", "votersDbImageTag": "voters-db",
+    "votersLoaderImageTag": "voters-loader", "votersElectionManagerImageTag": "voters-election-manager",
+    "votersSimEngineImageTag": "voters-sim-engine", "votersSimApiImageTag": "voters-sim-api"}'
 
 setters=true
 automation="${ROOT_DIR}/local-cluster/flux/image-automation.yaml"
@@ -110,7 +118,12 @@ fi
 while read -r policy; do
     name="$(jq -r '.name' <<<"${policy}")"
     [[ "$(jq -r '.namespace' <<<"${policy}")" == "flux-system" ]] || fail "ImagePolicy ${name} isn't in flux-system"
-    [[ "$(jq -r '.image' <<<"${policy}")" != "null" ]] || fail "ImagePolicy ${name}'s ImageRepository isn't in ${automation}"
+    image="$(jq -r '.image' <<<"${policy}")"
+    if [[ "${image}" == "null" ]]; then
+        fail "ImagePolicy ${name}'s ImageRepository isn't in ${automation}"
+    elif [[ "${image##*/}" != "${name}" ]]; then
+        fail "ImagePolicy ${name} isn't named after its ImageRepository's image, ${image}, so its markers name the image"
+    fi
     [[ "$(jq -r '.pattern' <<<"${policy}")" == "${TAG_PATTERN}" ]] ||
         fail "ImagePolicy ${name}'s filterTags.pattern isn't '${TAG_PATTERN}', x.y.z releases only"
     [[ "$(jq -r '.extract' <<<"${policy}")" == "null" ]] || fail "ImagePolicy ${name}'s filterTags has an extract"
@@ -131,11 +144,14 @@ for apps in "${apps_files[@]}"; do
             capture("^\\{\"\\$imagepolicy\": \"(?<namespace>[^:\"]+):(?<policy>[^:\"]+)(?<tag>:tag)?\"\\}$") //
             {policy: null})'
     # Every pin that must have a marker, as {file, path, policy, tag}
-    yq -o=json '.' "${apps}" | jq -c --arg file "${apps}" '.spec.defaultValues.apps // [] | to_entries[] |
-        .key as $a | .value as $app |
-        ((select($app.source.sourceGitHubOrg == "pc-dae-voters" and $app.source.sourceGitHubRepo == "voters" and
+    yq -o=json '.' "${apps}" | jq -c --arg file "${apps}" --argjson voters "${VOTERS_IMAGE_TAGS}" \
+        '.spec.defaultValues.apps // [] | to_entries[] | .key as $a | .value as $app |
+        ((select($app.source.sourceGitHubOrg == "pc-dae-voters" and $app.source.sourceGitHubRepo == "voters") |
+            $voters | to_entries[] | select($app.config[.key] != null) |
+            {pin: true, path: "spec.defaultValues.apps.\($a).config.\(.key)", policy: .value, tag: ":tag"}),
+        (select($app.source.sourceGitHubOrg == "pc-dae-voters" and $app.source.sourceGitHubRepo == "voters" and
             $app.config.votersImageTag != null) |
-            {pin: true, path: "spec.defaultValues.apps.\($a).config.votersImageTag", policy: "voters", tag: ":tag"}),
+            {unpinned: true, path: "spec.defaultValues.apps.\($a).config.votersImageTag"}),
         ($app.releases // [] | to_entries[] | .key as $r | .value as $release |
             ((select($release.chart == "./local-cluster/apps/arc-runners/chart" and $release.values.runnerImage != null) |
                 {pin: true, path: "spec.defaultValues.apps.\($a).releases.\($r).values.runnerImage",
@@ -154,6 +170,16 @@ while read -r pin; do
         fail "${where} has no {\"\$imagepolicy\": \"${want}\"} marker"
     fi
 done < <(jq -c 'select(.pin)' "${work}/markers.jsonl")
+
+# The settings that must have no marker
+while read -r setting; do
+    if jq -s -e --argjson p "${setting}" 'any(.[]; .pin == null and .unpinned == null and .file == $p.file and
+            .path == $p.path)' "${work}/markers.jsonl" >/dev/null; then
+        fail "$(jq -r '"\(.file): \(.app), \(.path)"' <<<"${setting}") has an {\"\$imagepolicy\"} marker: it is the tag of" \
+            "every voters image without its own setting, and a release only pushes the images it changed, so give the" \
+            "image its own setting, e.g. votersApiImageTag, with its image's marker instead, issue #433"
+    fi
+done < <(jq -c 'select(.unpinned)' "${work}/markers.jsonl")
 
 declare -A used=()
 while read -r marker; do
@@ -186,7 +212,7 @@ while read -r marker; do
     elif [[ "${tag%%.*}" != "${major}" ]]; then
         fail "${where}'s tag, ${tag}, isn't in ImagePolicy ${name}'s range, ${major}.x, the automation would move it to ${major}.x: raise the range with the pin"
     fi
-done < <(jq -c 'select(.pin == null)' "${work}/markers.jsonl")
+done < <(jq -c 'select(.pin == null and .unpinned == null)' "${work}/markers.jsonl")
 
 while read -r name; do
     [[ -n "${used[${name}]:-}" ]] || fail "ImagePolicy ${name} has no marker in the apps.yaml files"
@@ -226,4 +252,4 @@ if [[ "${failures}" -gt 0 ]]; then
     echo "${failures} image automation check(s) failed" >&2
     exit 1
 fi
-echo "image automation checks passed, $(wc -l < "${work}/policies.jsonl") polic(ies), $(jq -c 'select(.pin == null)' "${work}/markers.jsonl" | wc -l) marker(s)"
+echo "image automation checks passed, $(wc -l < "${work}/policies.jsonl") polic(ies), $(jq -c 'select(.pin == null and .unpinned == null)' "${work}/markers.jsonl" | wc -l) marker(s)"

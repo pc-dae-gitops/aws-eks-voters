@@ -3,8 +3,9 @@
 # Checks that the images the clusters' pc-dae-voters/voters apps deploy are published, so no voters pod fails to pull
 # its image or, worse, a new image's manifests roll out with an old image that doesn't serve what they expect, e.g. the
 # management port. For every voters app in the apps.yaml files, its source's sourcePath at sourceBranch is rendered
-# with kubectl kustomize, as Flux builds it, and every image that uses the app's votersImageTag,
-# ${votersRegistry...}/<image>:${votersImageTag...}, must be published as <votersRegistry>/<image>:<votersImageTag>.
+# with kubectl kustomize, as Flux builds it, and every voters image, ${votersRegistry...}/<image>:${<setting>...}, must
+# be published at the tag it gets: its own setting, e.g. ${votersApiImageTag:=${votersImageTag:=0.0.1}}, issue #433, or
+# votersImageTag, when the app doesn't set it and it falls back to votersImageTag, or the image uses votersImageTag.
 # Only Docker Hub registries, docker.io/<account>, are checked, through Docker Hub's API, a corporate registry or mirror
 # isn't reachable from CI and is reported as skipped.
 # Needs yq, kubectl, git and curl. Clones each voters app's source repository, which must be public, unless
@@ -12,7 +13,7 @@
 # DOCKER_HUB_API, default https://hub.docker.com/v2, is Docker Hub's API, for the tests.
 # Usage: bin/ci-voters-images.sh [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml.
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -50,18 +51,18 @@ function source_repo() {
 
 checked=0
 for apps in "${apps_files[@]}"; do
-    # One "<app> <server> <org> <repository> <branch> <sourcePath> <votersRegistry> <votersImageTag>" line per voters app
-    yq -r '.spec.defaultValues.apps // [] | .[] |
-        select(.source.sourceGitHubOrg == "pc-dae-voters" and .source.sourceGitHubRepo == "voters") |
-        [.name, .source.sourceGitServer // "github.com", .source.sourceGitHubOrg, .source.sourceGitHubRepo,
-            .source.sourceBranch // "main", .source.sourcePath // "-", .config.votersRegistry // "-",
-            .config.votersImageTag // "-"] | join(" ")' "${apps}" > "${work}/voters-apps"
+    # One "<index> <app> <server> <org> <repository> <branch> <sourcePath> <votersRegistry>" line per voters app
+    yq -r '.spec.defaultValues.apps // [] | to_entries | .[] |
+        select(.value.source.sourceGitHubOrg == "pc-dae-voters" and .value.source.sourceGitHubRepo == "voters") |
+        [.key, .value.name, .value.source.sourceGitServer // "github.com", .value.source.sourceGitHubOrg,
+            .value.source.sourceGitHubRepo, .value.source.sourceBranch // "main", .value.source.sourcePath // "-",
+            .value.config.votersRegistry // "-"] | join(" ")' "${apps}" > "${work}/voters-apps"
 
-    while read -r app server org repository branch path registry tag; do
+    while read -r index app server org repository branch path registry; do
         [[ -n "${app}" ]] || continue
         where="${apps}: ${app}"
-        if [[ "${path}" == "-" || "${registry}" == "-" || "${tag}" == "-" ]]; then
-            fail "${where} doesn't set source.sourcePath, config.votersRegistry or config.votersImageTag"
+        if [[ "${path}" == "-" || "${registry}" == "-" ]]; then
+            fail "${where} doesn't set source.sourcePath or config.votersRegistry"
             continue
         fi
         if ! repo="$(source_repo "${server}" "${org}" "${repository}" "${branch}")" || [[ ! -d "${repo}/${path}" ]]; then
@@ -73,11 +74,14 @@ for apps in "${apps_files[@]}"; do
             fail "${where}: kubectl kustomize ${path} of ${org}/${repository} ${branch}"
             continue
         fi
-        # The <image> of every ${votersRegistry...}/<image>:${votersImageTag...}
-        images="$(grep -oE '\$\{votersRegistry(:=[^}]*)?\}/[a-z0-9._-]+:\$\{votersImageTag(:=[^}]*)?\}' \
-            "${work}/rendered.yaml" | sed -E 's#^[^/]*/([^:]+):.*#\1#' | sort -u || true)"
-        if [[ -z "${images}" ]]; then
-            fail "${where}: ${path} of ${org}/${repository} ${branch} has no \${votersRegistry}/<image>:\${votersImageTag} image"
+        # One "<image> <setting> <fallback>" line per ${votersRegistry...}/<image>:${<setting>...}, <fallback>
+        # votersImageTag when it is ${<setting>:=${votersImageTag...}}, otherwise -
+        grep -oE '\$\{votersRegistry(:=[^}]*)?\}/[a-z0-9._-]+:\$\{[A-Za-z0-9_]*ImageTag(:=\$\{votersImageTag)?' \
+            "${work}/rendered.yaml" |
+            sed -E 's#^[^/]*/([^:]+):\$\{([A-Za-z0-9_]+)(:=\$\{(votersImageTag))?$#\1 \2 \4#' |
+            awk '{print $1, $2, ($3 == "" ? "-" : $3)}' | sort -u > "${work}/images" || true
+        if [[ ! -s "${work}/images" ]]; then
+            fail "${where}: ${path} of ${org}/${repository} ${branch} has no \${votersRegistry}/<image>:\${<image tag>} image"
             continue
         fi
         if ! [[ "${registry}" =~ ^docker\.io/([a-z0-9._-]+)$ ]]; then
@@ -85,15 +89,28 @@ for apps in "${apps_files[@]}"; do
             continue
         fi
         account="${BASH_REMATCH[1]}"
-        for image in ${images}; do
+        while read -r image setting fallback; do
+            # The tag the image gets: its setting, or the setting it falls back to
+            tag="$(yq -r ".spec.defaultValues.apps[${index}].config.${setting} // \"\"" "${apps}")"
+            used="${setting}"
+            if [[ -z "${tag}" && "${fallback}" != "-" ]]; then
+                tag="$(yq -r ".spec.defaultValues.apps[${index}].config.${fallback} // \"\"" "${apps}")"
+                used="${fallback}"
+            fi
+            if [[ -z "${tag}" ]]; then
+                missing="config.${setting}"
+                [[ "${fallback}" == "-" ]] || missing+=" or config.${fallback}"
+                fail "${where} doesn't set ${missing}, the tag of ${image} in ${path}"
+                continue
+            fi
             checked=$((checked + 1))
             status="$(curl -s -o /dev/null -w '%{http_code}' \
                 "${DOCKER_HUB_API}/repositories/${account}/${image}/tags/${tag}" || true)"
             if [[ "${status}" != "200" ]]; then
-                fail "${where}: ${registry}/${image}:${tag} isn't published on Docker Hub (HTTP ${status}), the app's" \
-                    "${path} deploys it, raise votersImageTag only once the voters repository's CD has pushed it"
+                fail "${where}: ${registry}/${image}:${tag}, its ${used}, isn't published on Docker Hub (HTTP ${status})," \
+                    "the app's ${path} deploys it, raise ${used} only once the voters repository's CD has pushed it"
             fi
-        done
+        done < "${work}/images"
     done < "${work}/voters-apps"
 done
 
