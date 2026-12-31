@@ -1183,7 +1183,7 @@ spec:
               # bin/ci-orchestrator-image.sh checks it
               # Flux image automation raises it to the latest 0.x.y release, in both clusters' apps, see
               # local-cluster/flux/image-automation.yaml
-              imageTag: "0.17.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
+              imageTag: "0.18.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
               storageClass: ${storageClass}
               config:
                 # Off, so the server nudges, reruns and, for the repositories with merge: true, merges, issue #167. Read its
