@@ -712,6 +712,13 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # The agent's read-only New Relic access, nr-query, issue #405 and pc-dae-gitops/mac-k8s#226: a User key of a
+          # dedicated New Relic user with only the Read only role, CLAUDE_NEWRELIC_API_KEY in your bash profile, never
+          # an admin's, as the user's role is what keeps it read only, and the account's ID, NEWRELIC_ACCOUNT_ID.
+          # runner.envFromSecrets passes both keys as environment variables
+          claude-newrelic-api-key:
+            NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
+            CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID: ${NEWRELIC_ACCOUNT_ID}
           # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
           # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
           # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
@@ -775,7 +782,13 @@ spec:
                 envFromSecrets:
                   - claude-code-oauth-token
                   - claude-grafana-viewer-token
+                  - claude-newrelic-api-key
                 extraEnv:
+                  # The New Relic account's data centre, EU, as the nr-agent app's and pc-dae/observability's
+                  # newrelic Terraform's. New Relic's MCP server, CLAUDE_AGENT_NEWRELIC_MCP, stays off until the
+                  # organisation allows it, the agent has nr-query
+                  - name: CLAUDE_AGENT_NEWRELIC_REGION
+                    value: EU
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
@@ -807,6 +820,13 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_VOTERS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # The agent's read-only New Relic access, nr-query, issue #405 and pc-dae-gitops/mac-k8s#226: a User key of a
+          # dedicated New Relic user with only the Read only role, CLAUDE_NEWRELIC_API_KEY in your bash profile, never
+          # an admin's, as the user's role is what keeps it read only, and the account's ID, NEWRELIC_ACCOUNT_ID.
+          # runner.envFromSecrets passes both keys as environment variables
+          claude-newrelic-api-key:
+            NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
+            CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID: ${NEWRELIC_ACCOUNT_ID}
           # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
           # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
           # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
@@ -870,7 +890,13 @@ spec:
                 envFromSecrets:
                   - claude-code-oauth-token
                   - claude-grafana-viewer-token
+                  - claude-newrelic-api-key
                 extraEnv:
+                  # The New Relic account's data centre, EU, as the nr-agent app's and pc-dae/observability's
+                  # newrelic Terraform's. New Relic's MCP server, CLAUDE_AGENT_NEWRELIC_MCP, stays off until the
+                  # organisation allows it, the agent has nr-query
+                  - name: CLAUDE_AGENT_NEWRELIC_REGION
+                    value: EU
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
@@ -902,6 +928,13 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # The agent's read-only New Relic access, nr-query, issue #405 and pc-dae-gitops/mac-k8s#226: a User key of a
+          # dedicated New Relic user with only the Read only role, CLAUDE_NEWRELIC_API_KEY in your bash profile, never
+          # an admin's, as the user's role is what keeps it read only, and the account's ID, NEWRELIC_ACCOUNT_ID.
+          # runner.envFromSecrets passes both keys as environment variables
+          claude-newrelic-api-key:
+            NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
+            CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID: ${NEWRELIC_ACCOUNT_ID}
           # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
           # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
           # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
@@ -965,7 +998,13 @@ spec:
                 envFromSecrets:
                   - claude-code-oauth-token
                   - claude-grafana-viewer-token
+                  - claude-newrelic-api-key
                 extraEnv:
+                  # The New Relic account's data centre, EU, as the nr-agent app's and pc-dae/observability's
+                  # newrelic Terraform's. New Relic's MCP server, CLAUDE_AGENT_NEWRELIC_MCP, stays off until the
+                  # organisation allows it, the agent has nr-query
+                  - name: CLAUDE_AGENT_NEWRELIC_REGION
+                    value: EU
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
@@ -997,6 +1036,13 @@ spec:
             github_app_installation_id: ${GITHUB_ARC_RUNNERS_APP_INSTALL_ID_PC_DAE_GITOPS}
           claude-code-oauth-token:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+          # The agent's read-only New Relic access, nr-query, issue #405 and pc-dae-gitops/mac-k8s#226: a User key of a
+          # dedicated New Relic user with only the Read only role, CLAUDE_NEWRELIC_API_KEY in your bash profile, never
+          # an admin's, as the user's role is what keeps it read only, and the account's ID, NEWRELIC_ACCOUNT_ID.
+          # runner.envFromSecrets passes both keys as environment variables
+          claude-newrelic-api-key:
+            NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
+            CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID: ${NEWRELIC_ACCOUNT_ID}
           # The claude-agent service account's Viewer token in this cluster's Grafana, for the agent's read-only Grafana
           # MCP server, see the Metrics, logs and alerts section of pc-dae-gitops/mac-k8s's README. The grafana app's
           # chart makes it and pushes it to Vault, see its serviceAccountTokens, a token only works in the Grafana that
@@ -1060,7 +1106,13 @@ spec:
                 envFromSecrets:
                   - claude-code-oauth-token
                   - claude-grafana-viewer-token
+                  - claude-newrelic-api-key
                 extraEnv:
+                  # The New Relic account's data centre, EU, as the nr-agent app's and pc-dae/observability's
+                  # newrelic Terraform's. New Relic's MCP server, CLAUDE_AGENT_NEWRELIC_MCP, stays off until the
+                  # organisation allows it, the agent has nr-query
+                  - name: CLAUDE_AGENT_NEWRELIC_REGION
+                    value: EU
                   - name: CLAUDE_AGENT_CLUSTER
                     value: ${clusterName}
                   - name: CLAUDE_AGENT_CONFIG_REPO
