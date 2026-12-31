@@ -79,7 +79,7 @@ expect "${base}" "${head}" "$(outputs true true false false false)"
 
 # An app's deploy script, mac-k8s's deploy-apps.sh runs it, bin/ci-apps.sh checks it, pc-dae-gitops/mac-k8s#207
 base="${head}"
-head="$(commit bin/apps/grafana-post.sh)"
+head="$(commit bin/apps/example-post.sh)"
 expect "${base}" "${head}" "$(outputs false true false false false)"
 
 # Flux image automation, bin/ci-image-automation.sh checks it with the apps' pins, #409

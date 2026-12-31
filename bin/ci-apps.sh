@@ -495,10 +495,12 @@ function target_reader() {
 # loopback in the cluster's pods. On a cluster that isn't kind, AWS_REGION in runner.extraEnv, as EKS Pod Identity
 # doesn't set it, and its namespace in the EKS config's claude_agent_namespaces, EKS_CONFIG, default
 # local-cluster/flux/eks-config.yaml
-# beside the cluster's folder, when it exists, which names no namespace without a claude-* app
+# beside the cluster's folder, when it exists, which names no namespace without a claude-* app. The Grafana settings are
+# only checked when the cluster has a grafana app; without one, since New Relic replaced it, #405, an agent with any of
+# them fails, and claude_newrelic requires every agent's New Relic access
 function claude_access() {
     local apps="$1" kind eks_config namespaces release namespace secret env_from url ca_file custom_ca
-    local region ns target_dns dns aliases host pushed
+    local region ns target_dns dns aliases host pushed has_grafana
     # The Vault paths the cluster's Grafana pushes a Claude agent Viewer token to, one per line
     # shellcheck disable=SC2016 # $app and $values are yq variables
     pushed="$(CHART="${GRAFANA_CHART}" yq -r '
@@ -518,9 +520,17 @@ function claude_access() {
     fi
     # shellcheck disable=SC2016 # $app, $env and $values are yq variables
     # Unit separated, as a tab IFS would merge the empty fields
+    has_grafana="$(CHART="${GRAFANA_CHART}" yq -r '[.spec.defaultValues.apps // [] | .[] | .releases // [] | .[] |
+        select(.chart == strenv(CHART))] | length > 0' "${apps}")"
     while IFS=$'\037' read -r release namespace secret env_from url ca_file custom_ca region aliases; do
         [[ -n "${release}" ]] || continue
-        if [[ -z "${secret}" ]]; then
+        if [[ "${has_grafana}" != "true" ]]; then
+            # No Grafana in the cluster since #405, New Relic replaced it: no agent is left with Grafana settings that
+            # point at nothing, an ExternalSecret that never syncs or an MCP server that can't connect
+            [[ -z "${secret}" && "${env_from}" != "true" && -z "${url}" && -z "${ca_file}" ]] ||
+                fail "${apps}: ${release} has Grafana settings, claude-grafana-viewer-token or CLAUDE_AGENT_GRAFANA_*," \
+                    "but the cluster has no grafana app, remove them"
+        elif [[ -z "${secret}" ]]; then
             fail "${apps}: ${release} has no claude-grafana-viewer-token secret read from Vault with { external: true }," \
                 "e.g. apps/grafana/claude-grafana-viewer-token: { external: true }, the agent's Grafana MCP server needs it"
         elif ! grep -qxF "${secret}" <<<"${pushed}"; then
@@ -529,16 +539,20 @@ function claude_access() {
                 "role Viewer, secretName claude-grafana-viewer-token, secretKey GRAFANA_SERVICE_ACCOUNT_TOKEN, with" \
                 "remoteKey ${secret}, apps/<grafana app>/<pushed secret>"
         fi
-        [[ "${env_from}" == "true" ]] ||
+        [[ "${has_grafana}" != "true" || "${env_from}" == "true" ]] ||
             fail "${apps}: ${release} doesn't have claude-grafana-viewer-token in runner.envFromSecrets"
-        if [[ ! "${url}" =~ ^https?://[^[:space:]/]+ ]]; then
+        if [[ "${has_grafana}" != "true" ]]; then
+            :
+        elif [[ ! "${url}" =~ ^https?://[^[:space:]/]+ ]]; then
             fail "${apps}: ${release} doesn't set CLAUDE_AGENT_GRAFANA_URL in runner.extraEnv to an http(s) URL, the" \
                 "agent has no Grafana"
         elif [[ "${url}" == https://* && ("${custom_ca}" != "true" || -z "${ca_file}") ]]; then
             fail "${apps}: ${release} uses Grafana's ingress, ${url}, without customCA.enabled and" \
                 "CLAUDE_AGENT_GRAFANA_CA_FILE, its certificate is from the local CA, which the runner image doesn't trust"
         fi
-        if [[ "${kind}" == "true" ]]; then
+        if [[ "${kind}" == "true" && -z "${url}" ]]; then
+            :
+        elif [[ "${kind}" == "true" ]]; then
             # shellcheck disable=SC2016 # Flux's variable, substituted by deploy-apps.sh, not the shell
             if [[ "${url}" == *'${targetDnsSuffix'* || (-n "${target_dns}" && "${url}" == *"${target_dns}"*) ]]; then
                 fail "${apps}: ${release}'s CLAUDE_AGENT_GRAFANA_URL, ${url}, is the target cluster's Grafana, use this" \
@@ -608,14 +622,18 @@ function claude_newrelic() {
             ([$env[] | select(.name == "CLAUDE_AGENT_NEWRELIC_REGION") | .value // ""] | .[0] // "" | tostring),
             ([$env[] | select(.name == "CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID")] | length > 0)] | @tsv' "${apps}" |
         tr '\t' '\037')"
-    # Nothing to check until a claude-* app has some of it
-    awk -F $'\037' '$2 == "true" || $5 == "true" || $6 != "" || $7 == "true" { found = 1 } END { exit !found }' \
-        <<<"${rows}" || return 0
+    # Nothing to check until a claude-* app has some of it, unless the cluster has no Grafana, when New Relic is the
+    # agents' only observability, #405
+    if [[ "$(CHART="${GRAFANA_CHART}" yq -r '[.spec.defaultValues.apps // [] | .[] | .releases // [] | .[] |
+        select(.chart == strenv(CHART))] | length > 0' "${apps}")" == "true" ]]; then
+        awk -F $'\037' '$2 == "true" || $5 == "true" || $6 != "" || $7 == "true" { found = 1 } END { exit !found }' \
+            <<<"${rows}" || return 0
+    fi
     while IFS=$'\037' read -r release secret key account env_from region env_account; do
         [[ -n "${release}" ]] || continue
         if [[ "${secret}" != "true" ]]; then
-            fail "${apps}: ${release} has no claude-newrelic-api-key secret, as the other claude-* apps have, the agent" \
-                "has no New Relic access"
+            fail "${apps}: ${release} has no claude-newrelic-api-key secret, as the other claude-* apps have or, with no" \
+                "grafana app, every one needs, the agent has no New Relic access"
             continue
         fi
         [[ "${key}" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}$ ]] ||
@@ -1852,16 +1870,23 @@ function release() {
             fail "${apps}: ${app}, release ${name}: the runner container has an AWS key in its environment"
     fi
 
-    # A Claude agent runner set's runner container has Grafana's URL and Viewer token, and the CA file it names is
-    # mounted
+    # A Claude agent runner set's runner container has the New Relic key's secret and region, and, when the values set
+    # them, Grafana's URL and Viewer token, and the CA file it names is mounted
     if [[ "${app}" == claude-* ]]; then
-        local grafana_url ca_file
+        local grafana_url ca_file nr_region
+        [[ -n "$(yq -r '.spec.containers[] | select(.name == "runner") | .envFrom // [] | .[] |
+            select(.secretRef.name == "claude-newrelic-api-key") | .secretRef.name' "${dir}/pod.yaml")" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container doesn't get the claude-newrelic-api-key secret"
+        nr_region="$(yq -r '[.spec.containers[] | select(.name == "runner") | .env // [] | .[] |
+            select(.name == "CLAUDE_AGENT_NEWRELIC_REGION") | .value] | .[0] // ""' "${dir}/pod.yaml")"
+        [[ "${nr_region}" == "US" || "${nr_region}" == "EU" ]] ||
+            fail "${apps}: ${app}, release ${name}: the runner container has no CLAUDE_AGENT_NEWRELIC_REGION"
         grafana_url="$(yq -r '[.runner.extraEnv // [] | .[] | select(.name == "CLAUDE_AGENT_GRAFANA_URL") | .value] |
             .[0] // ""' "${dir}/values.yaml")"
-        [[ -n "${grafana_url}" && "$(yq -r '[.spec.containers[] | select(.name == "runner") | .env // [] | .[] |
+        [[ -z "${grafana_url}" ]] || [[ "$(yq -r '[.spec.containers[] | select(.name == "runner") | .env // [] | .[] |
             select(.name == "CLAUDE_AGENT_GRAFANA_URL") | .value] | .[0] // ""' "${dir}/pod.yaml")" == "${grafana_url}" ]] ||
             fail "${apps}: ${app}, release ${name}: the runner container has no CLAUDE_AGENT_GRAFANA_URL"
-        [[ -n "$(yq -r '.spec.containers[] | select(.name == "runner") | .envFrom // [] | .[] |
+        [[ -z "${grafana_url}" ]] || [[ -n "$(yq -r '.spec.containers[] | select(.name == "runner") | .envFrom // [] | .[] |
             select(.secretRef.name == "claude-grafana-viewer-token") | .secretRef.name' "${dir}/pod.yaml")" ]] ||
             fail "${apps}: ${app}, release ${name}: the runner container doesn't get the claude-grafana-viewer-token secret"
         ca_file="$(yq -r '[.runner.extraEnv // [] | .[] | select(.name == "CLAUDE_AGENT_GRAFANA_CA_FILE") | .value] |
