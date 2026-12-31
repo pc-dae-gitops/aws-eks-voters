@@ -203,6 +203,9 @@ LOKI_CHART="./loki/loki"
 MIMIR_CHART="./mimir/mimir"
 VICTORIA_METRICS_CHART="./victoria-metrics/victoria-metrics"
 GRAFANA_CHART="./grafana/grafana"
+# The observability repository's New Relic Kubernetes agent chart, and the namespaces whose logs it must send, #405
+NR_AGENT_CHART="./newrelic/nr-agent"
+NR_AGENT_LOG_NAMESPACES="kube-system local-path-storage flux-system cert-manager external-secrets kyverno reloader traefik vault consul arc-* cd-* claude-*"
 OTEL_GATEWAY_CHART="./otel/gateway/collector"
 # The otel gateway chart's defaults, goMemLimitPercentage, memoryLimiter.limitPercentage and spikeLimitPercentage
 OTEL_GATEWAY_DEFAULTS=(80 75 15)
@@ -630,6 +633,37 @@ function claude_newrelic() {
             fail "${apps}: ${release} sets CLAUDE_AGENT_NEWRELIC_ACCOUNT_ID in runner.extraEnv, which wins over the" \
                 "claude-newrelic-api-key secret's, set it in the secret only"
     done <<<"${rows}"
+}
+
+# nr_agent_logs <apps.yaml>: every release of the observability ./newrelic/nr-agent chart sends the platform's and the
+# runners' logs, NR_AGENT_LOG_NAMESPACES, so New Relic's KubePodLogErrors and KubePodLogWarnings cover them as Grafana's
+# rules on Loki did, #405: it sets logs.excludeNamespaces, as the chart's default leaves them out, to a list without
+# them, and logs.namespaces, when set, doesn't leave them out either
+function nr_agent_logs() {
+    local apps="$1" release set excluded only ns needed
+    # An array, so arc-* and the like aren't expanded as file names
+    read -ra needed <<<"${NR_AGENT_LOG_NAMESPACES}"
+    # shellcheck disable=SC2016 # $app is a yq variable
+    while IFS=$'\037' read -r release set excluded only; do
+        [[ -n "${release}" ]] || continue
+        if [[ "${set}" != "true" ]]; then
+            fail "${apps}: ${release} doesn't set logs.excludeNamespaces, the chart's default doesn't send the logs of" \
+                "${NR_AGENT_LOG_NAMESPACES}, so New Relic's log alerts don't cover them"
+            continue
+        fi
+        for ns in "${needed[@]}"; do
+            grep -qxF -- "${ns}" <<<"${excluded// /$'\n'}" &&
+                fail "${apps}: ${release}'s logs.excludeNamespaces has ${ns}, whose logs New Relic's log alerts need"
+            if [[ -n "${only}" ]] && ! grep -qxF -- "${ns}" <<<"${only// /$'\n'}"; then
+                fail "${apps}: ${release}'s logs.namespaces leaves out ${ns}, whose logs New Relic's log alerts need"
+            fi
+        done
+    done < <(CHART="${NR_AGENT_CHART}" yq -r '
+        .spec.defaultValues.apps // [] | .[] | . as $app | .releases // [] | .[] | select(.chart == strenv(CHART)) |
+        [$app.name + ", release " + .name,
+            ((.values.logs // {}) | has("excludeNamespaces")),
+            (.values.logs.excludeNamespaces // [] | join(" ")),
+            (.values.logs.namespaces // [] | join(" "))] | @tsv' "${apps}" | tr '\t' '\037')
 }
 
 # pushed_secrets <apps.yaml>: when an app has a { pushed: true } secret, e.g. the grafana app's Claude agent token, #330,
@@ -1930,6 +1964,7 @@ for apps in "${apps_files[@]}"; do
         target_reader "${apps}" "${cluster_config}"
         claude_access "${apps}" "${cluster_config}"
         claude_newrelic "${apps}"
+        nr_agent_logs "${apps}"
         pushed_secrets "${apps}"
         session_store "${apps}" "${cluster_config}"
         listener "${apps}" "${cluster_config}"

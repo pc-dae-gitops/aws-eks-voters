@@ -510,6 +510,15 @@ spec:
           - name: nr-agent
             chart: ./newrelic/nr-agent
             values:
+              # Send every namespace's logs but these, so New Relic's KubePodLogErrors and KubePodLogWarnings cover the
+              # platform's components and the runners, flux-system, external-secrets, vault, traefik, kube-system,
+              # arc-*, cd-*, claude-* and the rest, as Grafana's rules on Loki do, issue #405: their error lines raised
+              # #71, #87 and #104. The chart's default leaves them out to save data. Left out: namespaces with no pods,
+              # and the observability stack's, otel, grafana, loki, mimir and victoria-metrics, which are going, and
+              # New Relic's own agents', newrelic and nr-otel. See pc-dae/observability's newrelic/terraform/README.md,
+              # Log conditions. bin/ci-apps.sh checks the platform namespaces aren't excluded
+              logs:
+                excludeNamespaces: [kube-public, kube-node-lease, newrelic, nr-otel, otel, grafana, loki, mimir, victoria-metrics]
               nri-bundle:
                 global:
                   # Without the otel app's suffix, as the chart's README asks

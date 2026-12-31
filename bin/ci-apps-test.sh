@@ -497,6 +497,32 @@ if ! grep -q "claude-other, release .* has no claude-newrelic-api-key secret" "$
     sed 's/^/    /' "${work}/output" >&2
     failures=$((failures + 1))
 fi
+# The nr-agent app sends the platform's and the runners' logs, #405: nr_agent <logs YAML> < apps YAML adds an nr-agent
+# app whose release's logs values are the argument
+function nr_agent() {
+    LOGS="$1" yq '.spec.defaultValues.apps += [{"name": "nr-agent", "namespace": "newrelic",
+        "source": {"sourceGitServer": "github.com", "sourceGitHubOrg": "pc-dae", "sourceGitHubRepo": "observability",
+            "sourceBranch": "main"},
+        "releases": [{"name": "nr-agent", "chart": "./newrelic/nr-agent",
+            "values": {"logs": (strenv(LOGS) | from_yaml), "nri-bundle": {"global": {"cluster": "example"}}}}]}]'
+}
+NR_AGENT_BASE="$(app example "")"
+expect pass "an nr-agent release that sends the platform's logs" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(nr_agent '{excludeNamespaces: [kube-public, newrelic, otel]}' <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs)"
+expect fail "an nr-agent release with the chart's default logs.excludeNamespaces" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(nr_agent '{}' <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs-default)"
+expect fail "an nr-agent release that excludes flux-system's logs" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(nr_agent '{excludeNamespaces: [newrelic, flux-system]}' <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs-flux)"
+if ! grep -q "logs.excludeNamespaces has flux-system" "${work}/output"; then
+    echo "FAIL: an nr-agent release that excludes flux-system's logs: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
+expect fail "an nr-agent release that excludes the claude-* runners' logs" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(nr_agent '{excludeNamespaces: ["claude-*"]}' <<<"${NR_AGENT_BASE}" | cluster nr-agent-logs-claude)"
+expect fail "an nr-agent release whose logs.namespaces leaves out the platform" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(nr_agent '{excludeNamespaces: [], namespaces: [voters]}' <<<"${NR_AGENT_BASE}" |
+        cluster nr-agent-logs-only)"
 HTTP_CLAUDE="${KIND_CLAUDE/${CUSTOM_CA}/}"
 expect pass "a Claude agent runner set with Grafana's Service, over http, and no customCA" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
