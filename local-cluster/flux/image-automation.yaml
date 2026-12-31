@@ -2,8 +2,8 @@
 # the clusters' apps pin, and image-automation-controller commits the latest release that each ImagePolicy allows
 # straight to main, at the pins marked {"$imagepolicy": "flux-system:<policy>[:tag]"} in
 # local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. Flux then deploys it, and the CI
-# workflow checks the commit on main, e.g. that every voters image has the tag. Only the kind cluster runs this, it
-# updates both clusters' pins, so the EKS cluster gets the same versions.
+# workflow checks the commit on main, e.g. that every voters image is published at its tag. Only the kind cluster runs
+# this, it updates both clusters' pins, so the EKS cluster gets the same versions.
 #
 # Each policy takes x.y.z releases only, no pre-releases, e.g. the 1.3.0-claude-issue-48-... tags pull request builds
 # push, and only within the pinned major version: a new release must work with the apps' current configuration, and a
@@ -87,12 +87,17 @@ spec:
     path: ./
     strategy: Setters
 ---
-# The voters apps' votersImageTag, the tag of every voters image, see the voters repository's bin/build-images.sh. The
-# policy follows voters-api, whose version is the tag, bin/ci-voters-images.sh checks the other images have it too
+# The voters images, one policy each, issue #433: a voters release only pushes the images it changed, unless it raises
+# the version, so each image has its own tag in the voters apps' config, e.g. votersApiImageTag, which falls back to
+# votersImageTag, see the voters repository's deploy/kind/README.md, and its own policy, named after the image, so its
+# tag only moves when that image is published. votersImageTag has no marker, nothing moves it. voters-db and
+# voters-loader are only deployed by the kind cluster's deploy/kind
+#
+# voters-api, the voters apps' votersApiImageTag
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: voters
+  name: voters-api
   namespace: flux-system
 spec:
   interval: 30m
@@ -101,13 +106,153 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
 metadata:
-  name: voters
+  name: voters-api
   namespace: flux-system
   labels:
     image-automation: aws-eks-voters
 spec:
   imageRepositoryRef:
-    name: voters
+    name: voters-api
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "1.x"
+---
+---
+# voters-db, the voters apps' votersDbImageTag
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: voters-db
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/voters-db
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: voters-db
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: voters-db
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "1.x"
+---
+---
+# voters-loader, the voters apps' votersLoaderImageTag
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: voters-loader
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/voters-loader
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: voters-loader
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: voters-loader
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "1.x"
+---
+---
+# voters-election-manager, the voters apps' votersElectionManagerImageTag
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: voters-election-manager
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/voters-election-manager
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: voters-election-manager
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: voters-election-manager
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "1.x"
+---
+---
+# voters-sim-engine, the voters apps' votersSimEngineImageTag
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: voters-sim-engine
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/voters-sim-engine
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: voters-sim-engine
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: voters-sim-engine
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "1.x"
+---
+---
+# voters-sim-api, the voters apps' votersSimApiImageTag
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: voters-sim-api
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/voters-sim-api
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: voters-sim-api
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: voters-sim-api
   # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
   filterTags:
     pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'

@@ -66,7 +66,7 @@ jobs:
       - run: bin/ci-runner-scale-sets.sh
       # Every runner scale set uses the same arc-runner tag, the latest, and it is published on Docker Hub
       - run: bin/ci-runner-image.sh
-      # The voters apps' images, at their votersImageTag, are published on Docker Hub
+      # The voters apps' images, each at its own tag or else votersImageTag, are published on Docker Hub
       - run: bin/ci-voters-images.sh
       # The claude-orchestrator releases pin the same x.y.z imageTag, published on Docker Hub, not the chart's latest.
       # A pin behind mac-k8s main's chart's appVersion fails only when the change alters the pin, otherwise it warns,
