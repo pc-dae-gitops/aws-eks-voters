@@ -574,6 +574,15 @@ if ! grep -q "infra.dependsOn doesn't have tofu-controller" "${work}/output"; th
 fi
 expect fail "an EKS cluster's app whose infra depends on tofu-controller, not core-eks" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(infra_app newrelic-alerts '[tofu-controller]' <<<"${INFRA_BASE}" | cluster infra-eks "" false)"
+expect fail "an app with infra and a sourceSecret, which deadlocks the apps ResourceSet" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(infra_app newrelic-alerts '[tofu-controller]' <<<"${INFRA_BASE}" |
+        yq '(.spec.defaultValues.apps[] | select(.name == "newrelic") | .source.sourceSecret) = "observability-git-token"' |
+        cluster infra-source-secret)"
+if ! grep -q "newrelic has infra and source.sourceSecret, observability-git-token" "${work}/output"; then
+    echo "FAIL: an app with infra and a sourceSecret: not reported" >&2
+    sed 's/^/    /' "${work}/output" >&2
+    failures=$((failures + 1))
+fi
 expect fail "two apps in one namespace" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(infra_app example '[tofu-controller]' <<<"${INFRA_BASE}" | cluster infra-namespace)"
 if ! grep -q "more than one app has namespace example, example, newrelic" "${work}/output"; then

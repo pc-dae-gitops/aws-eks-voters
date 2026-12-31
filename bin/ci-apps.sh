@@ -738,20 +738,25 @@ function app_namespaces() {
 # infra_depends <apps.yaml> <cluster-config.yaml>: an app's infra, its Terraform objects, dependsOn the Kustomization
 # that deploys tofu-controller on the cluster, so its Terraform objects aren't applied before their CRD: tofu-controller
 # on a kind cluster, which mac-k8s's setup.sh writes when an app has infra, pc-dae-gitops/mac-k8s#229, core-eks on an
-# EKS cluster, and infra.path is set, #405
+# EKS cluster, infra.path is set, and the app has no source.sourceSecret, which deadlocks mac-k8s's apps ResourceSet,
+# pc-dae-gitops/mac-k8s#233, #405
 function infra_depends() {
     local apps="$1" kind want app path depends
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
     want="core-eks"
     [[ "${kind}" != "true" ]] || want="tofu-controller"
     # shellcheck disable=SC2016 # yq expression
-    while IFS=$'\037' read -r app path depends; do
+    while IFS=$'\037' read -r app path depends secret; do
         [[ -n "${app}" ]] || continue
         [[ -n "${path}" ]] || fail "${apps}: ${app}'s infra has no path"
+        [[ -z "${secret}" ]] || fail "${apps}: ${app} has infra and source.sourceSecret, ${secret}: mac-k8s's apps" \
+            "ResourceSet copies it to flux-system before its ExternalSecret exists, which fails the whole ResourceSet," \
+            "pc-dae-gitops/mac-k8s#233, use a public source repository"
         grep -qxF "${want}" <<<"${depends// /$'\n'}" ||
             fail "${apps}: ${app}'s infra.dependsOn doesn't have ${want}, which deploys tofu-controller on this cluster"
     done < <(yq -r '.spec.defaultValues.apps // [] | .[] | select(.infra != null) |
-        [.name, (.infra.path // ""), (.infra.dependsOn // [] | join(" "))] | @tsv' "${apps}" | tr '\t' '\037')
+        [.name, (.infra.path // ""), (.infra.dependsOn // [] | join(" ")), (.source.sourceSecret // "")] | @tsv' \
+        "${apps}" | tr '\t' '\037')
 }
 
 # infra <apps.yaml> <app index> <cluster-config.yaml>: an app's infra, the manifests at infra.path in its source

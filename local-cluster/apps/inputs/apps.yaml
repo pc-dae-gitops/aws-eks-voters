@@ -589,16 +589,15 @@ spec:
           sourceGitHubOrg: pc-dae
           sourceGitHubRepo: observability
           sourceBranch: main
-          sourceSecret: observability-git-token
+          # No sourceSecret, pc-dae/observability is public: mac-k8s's apps ResourceSet copies an infra app's
+          # sourceSecret to flux-system with copyFrom before the ExternalSecret that makes it exists, which fails the
+          # whole ResourceSet, pc-dae-gitops/mac-k8s#233. bin/ci-apps.sh checks no app has both
         infra:
           path: newrelic/flux
           # tofu-controller, the Kustomization setup.sh writes
           dependsOn:
             - tofu-controller
         secrets:
-          observability-git-token:
-            password: ${GITHUB_TOKEN_OBSERV_READ}
-            username: git
           tf-vars:
             account_id: ${NEWRELIC_ACCOUNT_ID}
             api_key: ${NEWRELIC_API_KEY}
