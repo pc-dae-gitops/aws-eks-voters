@@ -201,12 +201,14 @@ The kind cluster now has:
   | Runner scale sets | `maxRunners` | Request | Limit |
   | --- | --- | --- | --- |
   | CI, `<owner>-<repository>-runners` | 3, was 6 | 1Gi | 4Gi |
-  | Claude agent, `claude-*` | 2 | 1280Mi | 6Gi |
+  | Claude agent, `claude-*` | 3, was 2 | 1280Mi | 6Gi |
   | Claude agent's BuildKit sidecar | | 256Mi | 8Gi |
   | CD, `cd-*` | 1, was 3 | 512Mi | 2Gi |
   | CD's BuildKit sidecar | | 1Gi, was 2Gi | 6Gi |
 
   A CD runner pod requests no more memory than a Claude agent runner pod, 1536Mi each with their BuildKit sidecars, as the scheduler adds a native sidecar's request to the pod's. The CD pods' priority class puts them ahead of the other runners in the scheduler's queue, but with `preemptionPolicy: Never`, and the scheduler starts a smaller, lower priority pod that fits while a bigger one at the head of the queue doesn't. When the CD pods requested 2.5Gi, on a full node each finished agent run freed 1792Mi, the next Pending agent pod took it, and a release waited over an hour to publish, [#328](https://github.com/pc-dae-gitops/aws-eks-voters/issues/328). No bigger than an agent pod, a Pending CD pod fits in the memory any finished agent run frees, and goes first. A CI runner pod, 1Gi, fits in it too, and the CI runner scale sets' priority class, 500, below CD's 1000, puts their pods ahead of the agents', which keep the default, 0, so on a full node CI isn't starved by agent runs, most of which alerts start. BuildKit can still use up to its 6Gi limit when the node has the memory free.
+
+  The orchestration server runs at most three agent runs at once across every repository, its `scheduler.maxRuns`, and starts each only when the node's free memory, by requests, covers its `agentMemory` and `reserveMemory`, the chart's 1536Mi and 2560Mi, [pc-dae-gitops/mac-k8s#239](https://github.com/pc-dae-gitops/mac-k8s/issues/239). Each Claude runner scale set's third runner lets a repository run an agent and the Claude reviewer, which the server doesn't gate, at once. `bin/ci-orchestrator-config.sh` checks the pinned server reads the `maxRuns` the chart renders.
 
 `bin/ci-local-memory.sh` checks that the pods that always run, and one runner of each kind, fit in the node's allocatable memory, and that no CD runner pod requests more than the smallest Claude agent runner pod. It assumes a Docker VM with 16GB, and prints each pod's requests and limits. With this configuration the node has 13.5Gi allocatable. The pods that always run request 4.4Gi, including a 2Gi estimate for mac-k8s's core apps, and with one runner of each kind 8.4Gi, 7.2Gi and 11.2Gi before New Relic replaced the observability apps, issue #405.
 
