@@ -77,6 +77,9 @@ jobs:
       # The pinned claude-orchestrator image loads the config mac-k8s main's chart renders for it, as Flux renders the
       # chart from main but runs the pinned image, issue #320
       - run: bin/ci-orchestrator-config.sh
+      # Flux image automation, local-cluster/flux/image-automation.yaml, #409: its policies take x.y.z releases in the
+      # pinned major version, every pin has its marker, and Flux's own setters change only the pinned versions
+      - run: bin/ci-image-automation.sh
       # The kind cluster's configuration, resources/kind.yaml, has one node that reserves memory for the system, and its
       # apps fit in a 24GB Mac's memory, see the Memory section of README.md
       - run: bin/ci-tools.sh envsubst
@@ -148,3 +151,5 @@ jobs:
         run: bin/ci-orchestrator-image-test.sh
       - name: Test bin/ci-orchestrator-config.sh
         run: bin/ci-orchestrator-config-test.sh
+      - name: Test bin/ci-image-automation.sh
+        run: bin/ci-image-automation-test.sh

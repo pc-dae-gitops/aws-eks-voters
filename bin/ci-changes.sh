@@ -5,14 +5,16 @@
 #   yaml        YAML files under local-cluster, target-cluster and resources, or .yamllint.yaml
 #   apps        the clusters' apps, apps/inputs/apps.yaml, the cluster-config.yaml their variables come from, or
 #               local-cluster/flux/eks-config.yaml, whose claude_agent_namespaces bin/ci-apps.sh checks, or the apps'
-#               deploy scripts, bin/apps/, which bin/ci-apps.sh checks with shellcheck
+#               deploy scripts, bin/apps/, which bin/ci-apps.sh checks with shellcheck, or Flux image automation,
+#               local-cluster/flux/image-automation.yaml and bin/ci-image-automation/, which bin/ci-image-automation.sh
+#               checks with the apps' pins
 #   workflows   .github/workflows, .github/actions, .github/actionlint.yaml and bin/ci-runs-on, the runs-on test
 #   markdown    Markdown files, or .markdownlint-cli2.yaml
 #   ci_scripts  bin/ci-*.sh
 #   envrc       .envrc, which bin/ci-envrc-test.sh checks puts mac-k8s's bin first on PATH
 # A change to the CI scripts or workflow runs every check.
 # Usage: bin/ci-changes.sh <base commit> [<head commit>]
-# Version: 1.3
+# Version: 1.4
 
 set -euo pipefail
 
@@ -36,7 +38,7 @@ function check() {
 }
 
 echo "yaml=$(check '^((local-cluster|target-cluster|resources)/.*\.ya?ml|\.yamllint\.yaml)$')"
-echo "apps=$(check '^(((local-cluster|target-cluster)/(apps/inputs/apps|flux/cluster-config)|local-cluster/flux/eks-config)\.yaml|bin/apps/.*)$')"
+echo "apps=$(check '^(((local-cluster|target-cluster)/(apps/inputs/apps|flux/cluster-config)|local-cluster/flux/(eks-config|image-automation))\.yaml|bin/(apps|ci-image-automation)/.*)$')"
 echo "workflows=$(check '^(\.github/(workflows/|actions/|actionlint\.yaml$)|bin/ci-runs-on/)')"
 echo "markdown=$(check '(\.md|^\.markdownlint-cli2\.yaml)$')"
 echo "ci_scripts=${ci}"

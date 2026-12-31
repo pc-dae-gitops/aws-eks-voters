@@ -7,6 +7,10 @@ rules:
   document-start: disable
   # Apps are commented out with a # in the first column, see the apps.yaml files
   comments-indentation: disable
+  # The apps.yaml files have Flux image automation's setter markers, so image-automation-controller rewrites them, with
+  # kyaml, which puts one space before a comment, see local-cluster/flux/image-automation.yaml
+  comments:
+    min-spaces-from-content: 1
   # GitHub workflows' on key
   truthy:
     check-keys: false

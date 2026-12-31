@@ -32,7 +32,8 @@ spec:
           votersRegistry: docker.io/paulcarltondae
           # The images' tag, the tag bin/build-images.sh pushed, by default the voters-api version in
           # voters-api/pom.xml, or its --tag. 1.2.0 or later for tracing
-          votersImageTag: "1.3.0"
+          # Flux image automation raises it to the latest 1.x.y release, see local-cluster/flux/image-automation.yaml
+          votersImageTag: "1.3.0" # {"$imagepolicy": "flux-system:voters:tag"}
           # Tracing, as on the kind cluster, see the comments on its voters app: the apps send their OpenTelemetry
           # traces to the otel app's gateway, which sends them to the tempo app, and Grafana shows them. A string, the
           # apps read it from the app's config ConfigMap, app-vars-voters.
@@ -52,7 +53,6 @@ spec:
           # The infrastructure's Terraform variables, the RDS database's password
           tf-vars:
             db_password: ${VOTERS_PGPASSWORD}
-
       - name: otel
         namespace: otel
         source:
@@ -160,7 +160,7 @@ spec:
                 mimir:
                   enabled: ${otelMimir:=false}
                 loki:
-                  endpoint: http://loki-gateway.loki.svc/otlp  # The loki chart's distributed mode gateway
+                  endpoint: http://loki-gateway.loki.svc/otlp # The loki chart's distributed mode gateway
                   enabled: ${otelLoki:=false}
                 # The traces applications, the voters apps, send the gateway, on the gateway-collector Service's ports
                 # 4317 and 4318, to the tempo app's Tempo, the traces/tempo pipeline, the chart's default endpoint,
@@ -175,7 +175,6 @@ spec:
                 annotations:
                   cert-manager.io/cluster-issuer: local-ca-issuer
                 tlsSecretName: otel-gateway-metrics-tls
-
       - name: loki
         namespace: loki
         source:
@@ -191,7 +190,7 @@ spec:
         releases:
           - name: loki
             chart: ./loki/loki
-            timeout: 20m  # Longer than upstream.loki.timeout, as this release waits for loki-upstream
+            timeout: 20m # Longer than upstream.loki.timeout, as this release waits for loki-upstream
             values:
               # Loki microservices behind the loki-gateway, with bundled MinIO object storage
               mode: distributed
@@ -228,7 +227,7 @@ spec:
                     resources: {requests: {cpu: 25m, memory: 32Mi}}
               upstream:
                 loki:
-                  timeout: 15m  # The distributed install takes longer than the default 5m, a timeout reinstalls it
+                  timeout: 15m # The distributed install takes longer than the default 5m, a timeout reinstalls it
               loki:
                 loki:
                   # The tenant's ingestion rate, Loki's default is 4MB/s for the whole cluster, 2MB/s for each of the
@@ -250,7 +249,7 @@ spec:
                     client_config:
                       remote_timeout: 15s
                 ingress:
-                  enabled: true  # Routed to the loki-gateway in distributed mode
+                  enabled: true # Routed to the loki-gateway in distributed mode
                   ingressClassName: ${ingressClassName}
                   annotations:
                     cert-manager.io/cluster-issuer: local-ca-issuer
@@ -260,7 +259,6 @@ spec:
                     - secretName: loki-tls
                       hosts:
                         - loki.${dnsSuffix}
-
       # Grafana Mimir, this cluster's metrics store, there is no VictoriaMetrics, with bundled MinIO and Kafka
       - name: mimir
         namespace: mimir
@@ -277,7 +275,7 @@ spec:
         releases:
           - name: mimir
             chart: ./mimir/mimir
-            timeout: 20m  # The ingesters and store-gateways start one zone at a time
+            timeout: 20m # The ingesters and store-gateways start one zone at a time
             values:
               mimir-distributed:
                 gateway:
@@ -295,7 +293,6 @@ spec:
                       - secretName: mimir-tls
                         hosts:
                           - mimir.${dnsSuffix}
-
       # A single binary Tempo, the traces store, tempo.tempo.svc, with its blocks on a 10Gi EBS volume and 72h retention,
       # the observability repository's tempo chart's defaults, see its tempo/README.md. The chart has no distributed
       # mode with object storage yet, a single binary suits the voters apps' traces. The chart renders a Flux
@@ -316,13 +313,12 @@ spec:
         releases:
           - name: tempo
             chart: ./tempo/tempo
-            timeout: 10m  # Longer than upstream.tempo.timeout, as this release waits for tempo-upstream
+            timeout: 10m # Longer than upstream.tempo.timeout, as this release waits for tempo-upstream
             values:
               # GOMEMLIMIT below Grafana's KubeContainerMemoryHigh threshold, see the kind cluster's tempo app
               goMemLimitPercentage: 60
               storage:
                 storageClass: ${storageClass}
-
       - name: grafana
         namespace: grafana
         deploy:
@@ -339,7 +335,7 @@ spec:
           observability-git-token:
             password: ${GITHUB_TOKEN_OBSERV_READ}
             username: git
-          grafana-admin:  # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
+          grafana-admin: # Grafana admin login, set GRAFANA_ADMIN_PASSWORD in your bash profile
             admin-user: admin
             admin-password: ${GRAFANA_ADMIN_PASSWORD}
           # The pc-dae-claude-mon App's private key, set GITHUB_CLAUDE_MON_APP_PRIVATE_KEY in your bash profile. The
@@ -401,33 +397,33 @@ spec:
                   # The logs rules' thresholds, lower than the chart's defaults, 10 and 100 lines, so we see some
                   # alerts for testing. Each fires for a container that logged more than count lines in window, for for
                   logs:
-                    errors:       # KubePodLogErrors, error, critical and fatal lines
-                      window: 5m  # the period lines are counted over
-                      count: 1    # fires when a container logged more lines than this in window
-                      for: 5m     # for this long
-                    warnings:     # KubePodLogWarnings, warning lines
+                    errors: # KubePodLogErrors, error, critical and fatal lines
+                      window: 5m # the period lines are counted over
+                      count: 1 # fires when a container logged more lines than this in window
+                      for: 5m # for this long
+                    warnings: # KubePodLogWarnings, warning lines
                       window: 5m
                       count: 10
                       for: 15m
                   # The container and node CPU and memory rules' thresholds, the chart's defaults for now, set here so
                   # they can be tuned for this cluster. Each fires when usage is above percent for for
                   resources:
-                    containerCPU:     # KubeContainerCPUHigh, % of the container's CPU limit
+                    containerCPU: # KubeContainerCPUHigh, % of the container's CPU limit
                       percent: 75
                       for: 1m
-                    containerMemory:  # KubeContainerMemoryHigh, % of the container's memory limit
+                    containerMemory: # KubeContainerMemoryHigh, % of the container's memory limit
                       percent: 70
                       for: 1m
-                    nodeCPU:          # KubeNodeCPUHigh, % of the node's CPU that is busy
+                    nodeCPU: # KubeNodeCPUHigh, % of the node's CPU that is busy
                       percent: 75
                       for: 1m
-                    nodeMemory:       # KubeNodeMemoryHigh, % of the node's memory in use
+                    nodeMemory: # KubeNodeMemoryHigh, % of the node's memory in use
                       percent: 70
                       for: 1m
               datasources:
-                default: mimir  # uid of Grafana's default data source
+                default: mimir # uid of Grafana's default data source
                 victoriametrics:
-                  enabled: false  # No VictoriaMetrics on this cluster, Mimir is the metrics data source
+                  enabled: false # No VictoriaMetrics on this cluster, Mimir is the metrics data source
                 mimir:
                   enabled: true
                 loki:
@@ -450,8 +446,6 @@ spec:
                     - secretName: grafana-tls
                       hosts:
                         - grafana.${dnsSuffix}
-
-
       # Probes the otel gateway of each cluster with canary enabled, found in Mimir, see the observability repository's
       # synthetic/prober/README.md. The results are on Grafana's Synthetic Probes dashboard. The kind cluster's gateway
       # isn't reachable from this cluster, so it shows amber unless its ingress is made reachable
@@ -484,7 +478,6 @@ spec:
                 urlOverrides:
                   ${clusterName}${suffix:=}: https://otel-gateway-metrics.${dnsSuffix}/v1/metrics
                   k8s-paul-carlton-pauls-macbook-air: https://otel-gateway-metrics.kubernetes.local.internal/v1/metrics
-
       # The New Relic Kubernetes agent, nri-bundle, the pc-dae/observability repository's newrelic/nr-agent chart, see
       # its newrelic/README.md: node, pod and container metrics from the kubelet and kube-state-metrics, Kubernetes
       # events, and the applications' container logs, sent to the New Relic account of NEWRELIC_LICENSE_KEY, set in
@@ -523,7 +516,6 @@ spec:
                 global:
                   # Without the otel app's suffix, as the chart's README asks
                   cluster: ${clusterName}
-
       - name: arc-controller
         namespace: arc-system
         source:
@@ -535,7 +527,6 @@ spec:
         releases:
           - name: arc-controller
             chart: ./local-cluster/apps/arc-runners-controller/chart
-
       # The arc-runners chart prints each runner's diagnostic log, Runner.Listener's and Runner.Worker's _diag logs, to
       # stdout by default, runner.env.printLogToStdout "1", about 20,000 lines a job, which the OTel collectors ship to
       # Loki. Loki detects the level of a line with no level field from its words, so the many INFO lines that contain
@@ -543,7 +534,6 @@ spec:
       # and any job longer than about 5 minutes fired KubePodLogErrors for its runner pod, #118. So every runner set
       # here sets printLogToStdout "0". The runner still prints its status, e.g. Running job and Job completed, and the
       # jobs' logs are in GitHub Actions
-
       - name: pc-dae-observability-local-runners
         namespace: arc-pc-dae-observability-runners
         source:
@@ -566,7 +556,8 @@ spec:
               minRunners: 2
               maxRunners: 6
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
@@ -580,7 +571,6 @@ spec:
                   requests:
                     cpu: 25m
                     memory: 64Mi
-
       - name: pc-dae-voters-voters-local-runners
         namespace: arc-pc-dae-voters-voters-runners
         source:
@@ -603,7 +593,8 @@ spec:
               minRunners: 2
               maxRunners: 6
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
@@ -617,7 +608,6 @@ spec:
                   requests:
                     cpu: 25m
                     memory: 64Mi
-
       - name: pc-dae-gitops-mac-k8s-local-runners
         namespace: arc-pc-dae-gitops-mac-k8s-runners
         source:
@@ -640,7 +630,8 @@ spec:
               minRunners: 2
               maxRunners: 6
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
@@ -654,7 +645,6 @@ spec:
                   requests:
                     cpu: 25m
                     memory: 64Mi
-
       # This repository's runner scale set, aws-pc-dae-gitops-aws-eks-voters-runners. Its alerts workflow,
       # .github/workflows/alerts.yaml, calls pc-dae-gitops/mac-k8s's alert-issues workflow, which runs on
       # <RUNNER_PREFIX>-<owner>-<repository>-runners, so with RUNNER_PREFIX aws its jobs wait for this scale set. No
@@ -679,10 +669,11 @@ spec:
               githubConfigUrl: https://github.com/pc-dae-gitops/aws-eks-voters
               githubConfigSecret: pc-dae-gitops-aws-eks-voters-gha
               runnerScaleSetName: aws-pc-dae-gitops-aws-eks-voters-runners
-              minRunners: 0  # Runners start when a job is queued, alerts are infrequent
+              minRunners: 0 # Runners start when a job is queued, alerts are infrequent
               maxRunners: 6
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # No diagnostic log on stdout, see the comment above pc-dae-observability-local-runners
@@ -695,7 +686,6 @@ spec:
                   requests:
                     cpu: 25m
                     memory: 64Mi
-
       # Claude agent runners, one runner scale set per repository, aws-claude-<owner>-<repository>. The kind cluster's
       # are claude-<owner>-<repository>, so both clusters can run a repository's scale set, and the repository's
       # CLAUDE_AGENT_RUNNER Actions variable chooses which its agent, merge and reviewer jobs run on, e.g.
@@ -709,7 +699,6 @@ spec:
       # dockerhub-credentials secret, so they can't push to Docker Hub. The sidecar runs with Unconfined seccomp and
       # AppArmor profiles, so the claude-* namespaces, like the cd-* ones, must not enforce the restricted Pod Security
       # Standard, they have no Pod Security labels
-
       - name: claude-pc-dae-observability
         namespace: claude-pc-dae-observability
         source:
@@ -748,7 +737,8 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
@@ -817,7 +807,6 @@ spec:
               sessionStore:
                 enabled: true
                 url: http://claude-orchestrator.claude-orchestrator.svc:8080
-
       - name: claude-pc-dae-voters-voters
         namespace: claude-pc-dae-voters-voters
         source:
@@ -856,7 +845,8 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
@@ -925,7 +915,6 @@ spec:
               sessionStore:
                 enabled: true
                 url: http://claude-orchestrator.claude-orchestrator.svc:8080
-
       - name: claude-pc-dae-gitops-mac-k8s
         namespace: claude-pc-dae-gitops-mac-k8s
         source:
@@ -964,7 +953,8 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
@@ -1033,7 +1023,6 @@ spec:
               sessionStore:
                 enabled: true
                 url: http://claude-orchestrator.claude-orchestrator.svc:8080
-
       - name: claude-pc-dae-gitops-aws-eks-voters
         namespace: claude-pc-dae-gitops-aws-eks-voters
         source:
@@ -1072,7 +1061,8 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
@@ -1141,7 +1131,6 @@ spec:
               sessionStore:
                 enabled: true
                 url: http://claude-orchestrator.claude-orchestrator.svc:8080
-
       # The Claude orchestration server and session store, see images/claude-orchestrator/README.md in
       # pc-dae-gitops/mac-k8s, beside the kind cluster's. Each manages only the repositories whose RUNNER_PREFIX Actions
       # variable, the repository's or else its organisation's, names its cluster, as the runners do, so they never both
@@ -1172,7 +1161,9 @@ spec:
               # here, issue #296, and raise it, the same in both clusters' apps, only once
               # docker buildx imagetools inspect paulcarltondae/claude-orchestrator:<version> succeeds.
               # bin/ci-orchestrator-image.sh checks it
-              imageTag: "0.16.0"
+              # Flux image automation raises it to the latest 0.x.y release, in both clusters' apps, see
+              # local-cluster/flux/image-automation.yaml
+              imageTag: "0.16.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
               storageClass: ${storageClass}
               config:
                 # Off, so the server nudges, reruns and, for the repositories with merge: true, merges, issue #167. Read its
@@ -1210,7 +1201,6 @@ spec:
                   - repo: pc-dae-gitops/aws-eks-voters
                     namespace: claude-pc-dae-gitops-aws-eks-voters
                     merge: true
-
       # CD runners, one runner scale set per repository, aws-cd-<owner>-<repository>, beside the kind cluster's
       # cd-<owner>-<repository>, for the repository's cd.yaml to publish from. Its publish job's runs-on names the kind
       # cluster's, so it needs a variable to choose this one, as CLAUDE_AGENT_RUNNER does for the agent. Only they get
@@ -1219,7 +1209,6 @@ spec:
       # arc-runners chart's rootless BuildKit sidecar, which runs with Unconfined seccomp and AppArmor profiles, so the
       # cd-* namespaces must not enforce the restricted Pod Security Standard. No runner.cache, they publish with
       # credentials
-
       - name: cd-pc-dae-observability
         namespace: cd-pc-dae-observability
         source:
@@ -1245,7 +1234,8 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
@@ -1274,7 +1264,6 @@ spec:
                   resources:
                     limits:
                       cpu: "2"
-
       - name: cd-pc-dae-voters-voters
         namespace: cd-pc-dae-voters-voters
         source:
@@ -1300,7 +1289,8 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
@@ -1329,7 +1319,6 @@ spec:
                   resources:
                     limits:
                       cpu: "2"
-
       - name: cd-pc-dae-gitops-mac-k8s
         namespace: cd-pc-dae-gitops-mac-k8s
         source:
@@ -1355,7 +1344,8 @@ spec:
               minRunners: 0
               maxRunners: 3
               region: aws
-              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0  # The chart's default is the kind registry's
+              # The chart's default is the kind registry's
+              runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi, reserved
@@ -1384,7 +1374,6 @@ spec:
                   resources:
                     limits:
                       cpu: "2"
-
       - name: consul
         namespace: consul
         source:
