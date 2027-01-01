@@ -949,6 +949,10 @@ spec:
           claude-orchestrator-github-app:
             github_app_id: ${GITHUB_CLAUDE_ORCHESTRATOR_APP_ID}
             github_app_private_key: ${GITHUB_CLAUDE_ORCHESTRATOR_APP_PRIVATE_KEY}
+          # The daily review's New Relic sweep, below: the claude-* apps' read-only New Relic User key, the same
+          # CLAUDE_NEWRELIC_API_KEY, never an admin's. newRelicApiKeySecret passes it as the server's NEW_RELIC_API_KEY
+          claude-newrelic-api-key:
+            NEW_RELIC_API_KEY: ${CLAUDE_NEWRELIC_API_KEY}
           gitops-read:
             username: git
             password: ${GITHUB_TOKEN_GITOPS_READ}
@@ -965,6 +969,11 @@ spec:
               # local-cluster/flux/image-automation.yaml
               imageTag: "0.25.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
               storageClass: ${storageClass}
+              # The read-only New Relic key for the daily review's observability sweep, the secret above. Releases
+              # before 0.20.0 don't read it
+              newRelicApiKeySecret:
+                name: claude-newrelic-api-key
+                key: NEW_RELIC_API_KEY
               # Agent runs at once across every repository, the chart's default is 2. Each run still starts only
               # when the node's free memory, by requests, covers agentMemory + reserveMemory, pc-dae-gitops/mac-k8s#239
               scheduler:
@@ -997,6 +1006,25 @@ spec:
                 actions:
                   enabled: true
                   dryRun: false
+                # The daily review, issue #483 and pc-dae-gitops/mac-k8s#250: once a day the server builds a digest of
+                # the last 24 hours, the agent's token use and command shapes from the session store, its own events
+                # and a New Relic sweep of error logs, restarts, OOMKills, Pending pods, incidents and PVC usage, and
+                # opens one low-priority daily-review issue on repo, from which the agent raises at most maxIssues
+                # improvement issues. Only this, the kind cluster's server, has it: each cluster's session store holds
+                # only its own runners' transcripts, and two servers would both update the same daily-review issue.
+                # An EKS review would need another repo or label. repo is set, the default is the first repository.
+                # Releases before 0.20.0, and mac-k8s's chart before it, ignore it. bin/ci-apps.sh checks it
+                dailyReview:
+                  enabled: true
+                  repo: pc-dae-gitops/mac-k8s
+                  time: "06:00" # UTC
+                  maxIssues: 3
+                  model: sonnet
+                  newRelic:
+                    accountId: ${NEWRELIC_ACCOUNT_ID}
+                    region: EU
+                    # The cluster's name in New Relic, as the nr-agent app's nri-bundle global.cluster sets it
+                    cluster: ${clusterName}
                 # eventsNamespace, the namespace of the repository's general runners, whose arc-runners release has
                 # orchestratorEvents on, lets its notify job send the server the repository's events, so the scheduler,
                 # not the events themselves, starts its agent runs, within scheduler.maxRuns, issue #481. See "Turning
