@@ -8,7 +8,7 @@
 # would reformat.
 # Needs yq, jq, git and go, and the network for the setters' cases, which clone fluxcd/image-automation-controller once.
 # Usage: bin/ci-image-automation-test.sh
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -53,6 +53,10 @@ expect fail "a votersApiImageTag whose marker isn't :tag" --offline \
     $(fixture whole-marker '' 's|flux-system:voters-api:tag|flux-system:voters-api|')
 expect fail "a votersSimApiImageTag without its marker" --offline \
     $(fixture voters-no-marker '' 's| # {"$imagepolicy": "flux-system:voters-sim-api:tag"}||')
+expect fail "a votersMcpImageTag without its marker" --offline \
+    $(fixture mcp-no-marker '' 's| # {"$imagepolicy": "flux-system:voters-mcp:tag"}||')
+expect fail "a votersMcpImageTag whose policy isn't in the file" --offline \
+    $(fixture mcp-no-policy 's|name: voters-mcp$|name: voters-mcp-old|')
 expect fail "a votersDbImageTag with another image's marker" --offline \
     $(fixture voters-other-marker '' 's|flux-system:voters-db:tag|flux-system:voters-loader:tag|')
 expect fail "a votersImageTag with a marker, which would move every voters image" --offline \
