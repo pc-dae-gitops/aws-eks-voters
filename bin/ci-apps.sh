@@ -54,7 +54,9 @@
 #    images/claude-orchestrator/README.md: at most one in a cluster, and a server only manages the repositories whose
 #    RUNNER_PREFIX Actions variable names its cluster, as the runners do, so the kind and EKS clusters' servers never
 #    both nudge and merge: its config.runnerPrefix is local on a kind cluster, kindCluster "true", and on another the
-#    prefix every claude-* runnerScaleSetName starts with, e.g. aws, not local. When rendered, or with MAC_K8S_DIR set,
+#    prefix every claude-* runnerScaleSetName starts with, e.g. aws, not local. On a kind cluster its
+#    config.contextBundle.cluster is a variable, e.g. ${clusterName}, so its alert context bundles hold the cluster
+#    sections, issue #516. When rendered, or with MAC_K8S_DIR set,
 #    mac-k8s's chart declares config.runnerPrefix, a server without it would manage every repository, pc-dae-gitops/mac-k8s#120.
 #    Its config.dryRun, when set, is a YAML boolean, true or false, not a string such as "false", whose meaning to the
 #    server isn't what it reads as. So are its config.actions.enabled and config.actions.dryRun, the recovery actions
@@ -181,7 +183,7 @@
 # Usage: bin/ci-apps.sh [--policy-only] [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml. --policy-only skips the
 #   rendering, it needs no network.
-# Version: 1.27
+# Version: 1.28
 
 set -euo pipefail
 
@@ -977,6 +979,17 @@ function session_store() {
             done < <(CHART="${ARC_RUNNERS_CHART}" yq -r '.spec.defaultValues.apps // [] | .[] |
                 select(.name | test("^claude-")) | .releases // [] | .[] | select(.chart == strenv(CHART)) |
                 .values.runnerScaleSetName // ""' "${apps}")
+        fi
+        # The alert context bundle gathers the cluster sections, pods, events and Flux Ready conditions, only when
+        # config.contextBundle.cluster names the cluster, issue #516. On a kind cluster it must be a variable, e.g.
+        # ${clusterName}, so it follows the cluster's name rather than a literal that goes stale
+        if [[ "${kind}" == "true" ]]; then
+            value="$(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+                .releases // [] | .[] | .values.config.contextBundle.cluster // ""] | .[0] // "" | tostring' \
+                "${apps}")"
+            [[ "${value}" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}$ ]] ||
+                fail "${apps}: ${ORCHESTRATOR_APP}'s config.contextBundle.cluster is \"${value}\", not a variable, e.g." \
+                    "\${clusterName}, on a kind cluster, its alert context bundles would hold only the merges"
         fi
         # dryRun switches the server between logging what it would do and doing it, so it must be a real boolean, not
         # a string such as "false"

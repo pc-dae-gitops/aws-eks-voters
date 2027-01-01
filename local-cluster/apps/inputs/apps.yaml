@@ -934,6 +934,13 @@ spec:
               config:
                 dryRun: false
                 runnerPrefix: local
+                # The alert context bundle, pc-dae-gitops/mac-k8s#249 and issue #516: posted on an alert issue before the
+                # agent starts on it. It gathers the pods involved, recent events and the Flux Ready conditions only when
+                # cluster names this cluster, the name New Relic's alerts carry in clusterName, the chart's default, "",
+                # gathers only the merges. logNamespaces stays the chart's empty default, no human has yet said whose
+                # logs are safe to post on an issue. bin/ci-apps.sh checks cluster is ${clusterName} on a kind cluster
+                contextBundle:
+                  cluster: ${clusterName}
                 # How long the server waits for the workflow runs on an approved commit before giving up on the merge.
                 # The chart's default, 60, gave up on #299 and #301 while their Claude reviewer runs were only queued
                 # for a runner, so a human had to merge them, issue #320. 240 rides out a busy node until

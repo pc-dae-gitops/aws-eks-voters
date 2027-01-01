@@ -17,7 +17,7 @@
 # with the target cluster's Grafana, or with its own Grafana's ingress without runner.hostAliases for it,
 # or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces, an EKS config
 # naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one other than local on a kind cluster, or other than its Claude agent runner sets' prefix on a cluster that isn't kind,
-# or with a mac-k8s chart that doesn't declare it, with config.actions.enabled or dryRun not a boolean, with actions on
+# or with a mac-k8s chart that doesn't declare it, on a kind cluster without a variable config.contextBundle.cluster, with config.actions.enabled or dryRun not a boolean, with actions on
 # and admissionPolicy off, deniedNamespaces without flux-system, or a mac-k8s chart without config.actions, two of them, one with a GitHub App ID that isn't an environment variable or a repository in a namespace that isn't a Claude
 # agent runner set's, a Claude agent runner set without sessionStore, with another sessionStore.url or a namespace the
 # orchestrator doesn't let in, on a cluster with the orchestrator, or with sessionStore on one without it, a distributed
@@ -50,7 +50,7 @@
 # break a policy, fail. And bin/ci-runner-scale-sets.sh: the repository's scale set names pass, and a name in two
 # clusters' apps, or a runner set without one, fail.
 # Usage: bin/ci-apps-test.sh
-# Version: 1.26
+# Version: 1.27
 
 set -euo pipefail
 
@@ -1505,6 +1505,15 @@ expect fail "a claude-orchestrator app with runnerPrefix aws on a kind cluster" 
 expect fail "a claude-orchestrator app without runnerPrefix on a kind cluster" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config) |= del(.runnerPrefix)" "${LOCAL_APPS}" |
         cluster orchestrator-kind-no-prefix)"
+# On a kind cluster config.contextBundle.cluster must be a variable, so the alert context bundle gathers the cluster
+# sections, issue #516
+expect fail "a claude-orchestrator app without contextBundle.cluster on a kind cluster" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config) |= del(.contextBundle)" "${LOCAL_APPS}" |
+        cluster orchestrator-kind-no-bundle-cluster)"
+expect fail "a claude-orchestrator app with a literal contextBundle.cluster on a kind cluster" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.contextBundle.cluster) = \"k8s-test\"" "${LOCAL_APPS}" |
+        cluster orchestrator-kind-literal-bundle-cluster)"
 # config.dryRun, when set, must be a boolean, the kind cluster's is false, so its server acts
 [[ "$(yq "${ORCHESTRATOR} | .releases[0].values.config.dryRun" "${LOCAL_APPS}")" == "false" ]] ||
     { echo "FAIL: the kind cluster's claude-orchestrator isn't active, config.dryRun isn't false" >&2; failures=$((failures + 1)); }
