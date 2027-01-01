@@ -1607,6 +1607,10 @@ expect fail "a claude-orchestrator app whose daily review has a New Relic accoun
 expect fail "a claude-orchestrator app whose daily review New Relic account isn't an ID" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(yq "(${REVIEW}.config.dailyReview.newRelic.accountId) = \"abc\"" "${LOCAL_APPS}" |
         cluster orchestrator-review-bad-account)"
+expect fail "a claude-orchestrator app whose daily review New Relic account is a deploy-apps.sh variable" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${REVIEW}.config.dailyReview.newRelic.accountId) = \"\${NEWRELIC_ACCOUNT_ID}\"" "${LOCAL_APPS}" |
+        cluster orchestrator-review-account-variable)"
 expect fail "a claude-orchestrator app whose daily review New Relic region isn't US or EU" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(yq "(${REVIEW}.config.dailyReview.newRelic.region) = \"AP\"" "${LOCAL_APPS}" |

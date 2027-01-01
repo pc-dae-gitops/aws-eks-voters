@@ -73,7 +73,7 @@
 #    and its projected token mounted at sessionStore.mountPath, default /var/run/secrets/claude-session-store.
 #  - The claude-orchestrator's daily review, issue #483: its newRelicApiKeySecret names one of the app's secrets, whose
 #    key is a ${...} reference, never the key itself. config.dailyReview.enabled, when set, is a boolean, and when true
-#    only on a kind cluster, with repo one of config.repositories, and with a New Relic accountId, an ID or ${...}, a US
+#    only on a kind cluster, with repo one of config.repositories, and with a New Relic accountId, digits, a US
 #    or EU region, a cluster and newRelicApiKeySecret.
 #  - On a cluster that isn't kind, kindCluster not "true", every arc-runners chart release sets listener.resources'
 #    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
@@ -609,8 +609,8 @@ function claude_access() {
 # ${...} reference to an environment variable, never the key in the file. config.dailyReview.enabled, when set, is a
 # boolean, and when true: only on a kind cluster, as each cluster's session store holds only its own runners'
 # transcripts and two servers would both update the same daily-review issue, with repo set, one of
-# config.repositories, not left to default to the first, and, with newRelic.accountId, an account ID or a ${...}
-# reference, newRelic.region US or EU, newRelic.cluster set, and newRelicApiKeySecret, without which the sweep is off
+# config.repositories, not left to default to the first, and, with newRelic.accountId, an account ID, digits, as
+# release values only get cluster-config's variables, newRelic.region US or EU, newRelic.cluster set, and newRelicApiKeySecret, without which the sweep is off
 function orchestrator_daily_review() {
     local apps="$1" kind values secret key value enabled repo account region cluster
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
@@ -651,9 +651,11 @@ function orchestrator_daily_review() {
     fi
     account="$(yq -r '.config.dailyReview.newRelic.accountId // "" | tostring' <<<"${values}")"
     [[ -n "${account}" ]] || return 0
-    [[ "${account}" =~ ^([0-9]+|\$\{[A-Za-z_][A-Za-z0-9_]*\})$ ]] ||
-        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.newRelic.accountId, ${account}, isn't an account ID or" \
-            "a \${...} reference, e.g. \${NEWRELIC_ACCOUNT_ID}"
+    # Digits, not ${NEWRELIC_ACCOUNT_ID}: release values only get flux/cluster-config.yaml's variables, not
+    # deploy-apps.sh's, so the server would get the reference, refuse it and exit
+    [[ "${account}" =~ ^[0-9]{1,12}$ ]] ||
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.newRelic.accountId, ${account}, isn't an account ID," \
+            "digits, release values only get flux/cluster-config.yaml's variables, so write the ID itself"
     region="$(yq -r '.config.dailyReview.newRelic.region // "US" | tostring' <<<"${values}")"
     [[ "${region}" == "US" || "${region}" == "EU" ]] ||
         fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.newRelic.region, ${region}, isn't US or EU"

@@ -1021,7 +1021,9 @@ spec:
                   maxIssues: 3
                   model: sonnet
                   newRelic:
-                    accountId: ${NEWRELIC_ACCOUNT_ID}
+                    # NEWRELIC_ACCOUNT_ID's value: release values only get flux/cluster-config.yaml's variables, not
+                    # deploy-apps.sh's, and the server refuses an accountId that isn't digits. An ID isn't a secret
+                    accountId: "8638414"
                     region: EU
                     # The cluster's name in New Relic, as the nr-agent app's nri-bundle global.cluster sets it
                     cluster: ${clusterName}
