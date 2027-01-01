@@ -1040,14 +1040,23 @@ spec:
                     namespace: claude-pc-dae-voters-voters
                     merge: true
                     eventsNamespace: arc-pc-dae-voters-voters-runners
+                  # selfPaths, the path prefixes that make up this server's own release: after merging a pull request
+                  # that touches one, the server checks its new version rolled out, its HelmRelease is Ready and it
+                  # resumed the merges in progress, and raises an issue for the agent only when one fails, the chart's
+                  # rolloutCheck: self, pc-dae-gitops/mac-k8s#253 and issue #550. It needs image 0.23.0 or later.
+                  # mac-k8s's selfVersionFile default, images/claude-orchestrator/VERSION, is right. This repository has
+                  # no version file, so only the HelmRelease and merges are checked, after a merge that changes
+                  # apps.yaml, which pins the server's imageTag and values. bin/ci-apps.sh checks them
                   - repo: pc-dae-gitops/mac-k8s
                     namespace: claude-pc-dae-gitops-mac-k8s
                     merge: true
                     eventsNamespace: arc-pc-dae-gitops-mac-k8s-runners
+                    selfPaths: [images/claude-orchestrator/, local-cluster/apps/claude-orchestrator/]
                   - repo: pc-dae-gitops/aws-eks-voters
                     namespace: claude-pc-dae-gitops-aws-eks-voters
                     merge: true
                     eventsNamespace: arc-pc-dae-gitops-aws-eks-voters-runners
+                    selfPaths: [local-cluster/apps/inputs/apps.yaml]
       # CD runners, one runner scale set per repository, cd-<owner>-<repository>, for the repository's cd.yaml to run on.
       # Only they get the write-scoped Docker Hub token, to push images to docker.io, so the Claude agent runners and the
       # general runners don't have it. DOCKER_HUB_WRITE is set by ~/.bash_creds.sh. They have no cluster access.

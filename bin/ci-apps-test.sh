@@ -22,7 +22,8 @@
 # with a New Relic key that isn't an environment variable, a newRelicApiKeySecret that isn't its secret, or a New Relic
 # account without a key, an ID, a US or EU region or a cluster, with config.actions.enabled or dryRun not a boolean, with actions on
 # and admissionPolicy off, deniedNamespaces without flux-system, or a mac-k8s chart without config.actions, two of them, one with a GitHub App ID that isn't an environment variable or a repository in a namespace that isn't a Claude
-# agent runner set's, a Claude agent runner set without sessionStore, with another sessionStore.url or a namespace the
+# agent runner set's, a selfPaths entry that isn't a non-empty relative path, or on a kind cluster a mac-k8s entry
+# without images/claude-orchestrator/ in its selfPaths, a Claude agent runner set without sessionStore, with another sessionStore.url or a namespace the
 # orchestrator doesn't let in, on a cluster with the orchestrator, or with sessionStore on one without it, a distributed
 # Loki on a
 # cluster that isn't kind without every component's CPU and memory requests, with the pattern ingester's under 250m
@@ -1642,6 +1643,41 @@ expect fail "a claude-orchestrator repository in a namespace that isn't a Claude
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.repositories) += [{\"repo\": \"pc-dae-voters/voters\",
         \"namespace\": \"voters\"}]" "${LOCAL_APPS}" | cluster orchestrator-other-namespace)"
+# selfPaths, after whose merge the server checks its own rollout, issue #550: non-empty relative paths, and on the kind
+# cluster mac-k8s's lists images/claude-orchestrator/
+MAC_K8S_REPO='.releases[0].values.config.repositories[] | select(.repo == "pc-dae-gitops/mac-k8s")'
+[[ "$(yq -r "${ORCHESTRATOR} | ${MAC_K8S_REPO} | .selfPaths | contains([\"images/claude-orchestrator/\"])" \
+    "${LOCAL_APPS}")" == "true" ]] ||
+    { echo "FAIL: the kind cluster's claude-orchestrator doesn't list mac-k8s's images/claude-orchestrator/ in selfPaths" >&2
+        failures=$((failures + 1)); }
+expect fail "a claude-orchestrator repository with an empty selfPaths entry" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | ${MAC_K8S_REPO} | .selfPaths) += [\"\"]" "${LOCAL_APPS}" |
+        cluster orchestrator-self-empty)"
+expect fail "a claude-orchestrator repository with an absolute selfPaths entry" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | ${MAC_K8S_REPO} | .selfPaths) += [\"/images/\"]" "${LOCAL_APPS}" |
+        cluster orchestrator-self-absolute)"
+expect fail "a claude-orchestrator repository with a ./ selfPaths entry" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | ${MAC_K8S_REPO} | .selfPaths) += [\"./images/\"]" "${LOCAL_APPS}" |
+        cluster orchestrator-self-dot)"
+expect fail "a claude-orchestrator repository whose selfPaths is a string" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | ${MAC_K8S_REPO} | .selfPaths) = \"images/claude-orchestrator/\"" \
+        "${LOCAL_APPS}" | cluster orchestrator-self-string)"
+expect fail "a claude-orchestrator repository with an empty selfPaths list" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.repositories[] |
+        select(.repo == \"pc-dae-gitops/aws-eks-voters\") | .selfPaths) = []" "${LOCAL_APPS}" |
+        cluster orchestrator-self-empty-list)"
+expect fail "a kind cluster's claude-orchestrator whose mac-k8s selfPaths leave out images/claude-orchestrator/" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | ${MAC_K8S_REPO} | .selfPaths) = [\"local-cluster/apps/claude-orchestrator/\"]" \
+        "${LOCAL_APPS}" | cluster orchestrator-self-no-image)"
+expect fail "a kind cluster's claude-orchestrator whose mac-k8s entry has no selfPaths" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${ORCHESTRATOR} | ${MAC_K8S_REPO}) |= del(.selfPaths)" "${LOCAL_APPS}" |
+        cluster orchestrator-self-none)"
+expect pass "a claude-orchestrator repository without selfPaths, other than mac-k8s on kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.repositories[] |
+        select(.repo == \"pc-dae-gitops/aws-eks-voters\")) |= del(.selfPaths)" "${LOCAL_APPS}" |
+        cluster orchestrator-self-optional)"
 expect fail "a Claude agent runner set without sessionStore on a cluster with claude-orchestrator" \
     "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(yq "(${VOTERS_RUNNER}) |= del(.sessionStore)" "${LOCAL_APPS}" | cluster session-store-off)"

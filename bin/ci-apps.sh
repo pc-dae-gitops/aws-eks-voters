@@ -65,7 +65,9 @@
 #    when rendered or with MAC_K8S_DIR set, mac-k8s's chart declares config.actions, pc-dae-gitops/mac-k8s#136.
 #    Its claude-orchestrator-github-app secret's github_app_id and github_app_private_key are
 #    environment variables, e.g. ${GITHUB_CLAUDE_ORCHESTRATOR_APP_ID}, each of its config.repositories' namespaces is a
-#    claude-* app's, the Claude agent runner sets', and on a cluster with it every claude-* app's arc-runners chart
+#    claude-* app's, the Claude agent runner sets', each repository's selfPaths, after whose merge the server checks
+#    its own rollout, pc-dae-gitops/mac-k8s#253, is a list of non-empty relative paths, on a kind cluster mac-k8s's
+#    entry lists images/claude-orchestrator/, issue #550, and on a cluster with it every claude-* app's arc-runners chart
 #    release sets sessionStore.enabled, its namespace is in config.repositories, whose namespaces the server's
 #    NetworkPolicy lets reach it, and sessionStore.url is the server's Service,
 #    http://claude-orchestrator.<its namespace>.svc:8080. A cluster without it has no sessionStore.enabled release. When
@@ -1015,7 +1017,7 @@ $(yq '.spec.defaultValues.apps // [] | .[] | select((.deploy | kind) == "map") |
 # has it, otherwise off
 function session_store() {
     local apps="$1" kind count orchestrator_ns want_url key value release namespace enabled url ns prefix name chart
-    local actions
+    local actions repo kind_tag
     kind="$(yq -r '.data.kindCluster // "false"' "$2")"
     count="$(APP="${ORCHESTRATOR_APP}" yq '[.spec.defaultValues.apps // [] | .[] | select(.name == strenv(APP))] |
         length' "${apps}")"
@@ -1133,6 +1135,40 @@ function session_store() {
                     "Claude agent runner set's, a claude-* app's"
         done < <(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP))] |
             .[0].releases // [] | .[] | .values.config.repositories // [] | .[] | .namespace // ""' "${apps}")
+        # selfPaths, the path prefixes of a repository's files that make up the server's own release, after whose
+        # merge it checks its rollout, pc-dae-gitops/mac-k8s#253 and issue #550: a list of non-empty relative paths,
+        # matched as prefixes of the changed files' paths, so an absolute or ./ path would never match
+        # shellcheck disable=SC2016 # $repo and $tag are yq variables
+        while IFS=$'\037' read -r repo kind_tag value; do
+            [[ -n "${repo}" ]] || continue
+            if [[ "${kind_tag}" != "!!seq" ]]; then
+                fail "${apps}: ${ORCHESTRATOR_APP}'s config.repositories entry ${repo}'s selfPaths is a ${kind_tag}," \
+                    "not a list of paths"
+                continue
+            fi
+            [[ -n "${value}" && "${value}" != /* && "${value}" != ./* && "${value}" != ../* &&
+                "${value}" != *" "* && "${value}" != "null" ]] ||
+                fail "${apps}: ${ORCHESTRATOR_APP}'s config.repositories entry ${repo} has selfPaths entry" \
+                    "\"${value}\", which isn't a non-empty relative path, e.g. images/claude-orchestrator/"
+        done < <(APP="${ORCHESTRATOR_APP}" yq -r '[.spec.defaultValues.apps[] | select(.name == strenv(APP))] |
+            .[0].releases // [] | .[] | .values.config.repositories // [] | .[] | select(has("selfPaths")) |
+            .repo as $repo | (.selfPaths | tag) as $tag |
+            ((select($tag != "!!seq") | [$repo, $tag, ""]),
+                (select($tag == "!!seq" and (.selfPaths | length) == 0) | [$repo, $tag, ""]),
+                (select($tag == "!!seq") | .selfPaths[] | [$repo, $tag, (. | tostring)])) | @tsv' "${apps}" |
+            tr '\t' '\037')
+        # On the kind cluster, whose server mac-k8s releases, a merge of its image must start the rollout check, when
+        # the server manages mac-k8s
+        if [[ "${kind}" == "true" ]]; then
+            APP="${ORCHESTRATOR_APP}" yq --exit-status '[.spec.defaultValues.apps[] | select(.name == strenv(APP)) |
+                .releases // [] | .[] | .values.config.repositories // [] | .[] |
+                select(.repo == "pc-dae-gitops/mac-k8s") |
+                select([.selfPaths // [] | .[] | select(. == "images/claude-orchestrator/")] | length == 0)] |
+                length == 0' "${apps}" > /dev/null ||
+                fail "${apps}: ${ORCHESTRATOR_APP}'s config.repositories entry pc-dae-gitops/mac-k8s doesn't list" \
+                    "images/claude-orchestrator/ in selfPaths, the server wouldn't check its own rollout after a" \
+                    "merge that releases a new image, see issue #550"
+        fi
     fi
 
     # shellcheck disable=SC2016 # $app is a yq variable
