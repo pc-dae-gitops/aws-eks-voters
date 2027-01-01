@@ -28,7 +28,7 @@
 #   Default: local-cluster/flux/image-automation.yaml, local-cluster/apps/inputs/apps.yaml and
 #   target-cluster/apps/inputs/apps.yaml. The cluster-config.yaml next to the automation file gives the repository.
 #   IAC_DIR, a clone of fluxcd/image-automation-controller at IAC_VERSION, saves cloning it.
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -39,7 +39,8 @@ TAG_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+$'
 # repository's deploy/kind/README.md
 VOTERS_IMAGE_TAGS='{"votersApiImageTag": "voters-api", "votersDbImageTag": "voters-db",
     "votersLoaderImageTag": "voters-loader", "votersElectionManagerImageTag": "voters-election-manager",
-    "votersSimEngineImageTag": "voters-sim-engine", "votersSimApiImageTag": "voters-sim-api"}'
+    "votersSimEngineImageTag": "voters-sim-engine", "votersSimApiImageTag": "voters-sim-api",
+    "votersMcpImageTag": "voters-mcp"}'
 
 setters=true
 automation="${ROOT_DIR}/local-cluster/flux/image-automation.yaml"

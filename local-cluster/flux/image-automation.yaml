@@ -260,6 +260,33 @@ spec:
     semver:
       range: "1.x"
 ---
+# voters-mcp, the voters apps' votersMcpImageTag, issue #552
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: voters-mcp
+  namespace: flux-system
+spec:
+  interval: 30m
+  image: docker.io/paulcarltondae/voters-mcp
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: voters-mcp
+  namespace: flux-system
+  labels:
+    image-automation: aws-eks-voters
+spec:
+  imageRepositoryRef:
+    name: voters-mcp
+  # Only x.y.z tags, semver would otherwise also read e.g. 1.3 or v1.3.0 as a release
+  filterTags:
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  policy:
+    semver:
+      range: "1.x"
+---
 # The arc-runners releases' runnerImage, pc-dae-gitops/mac-k8s's images/arc-runner
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
