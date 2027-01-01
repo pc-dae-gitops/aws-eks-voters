@@ -18,6 +18,8 @@
 #    priority class has preemptionPolicy: Never, and the scheduler starts a smaller, lower priority pod that fits
 #    while a bigger one waits, so on a full node a bigger CD pod waited behind the agent pods, which took the memory
 #    each finished agent run freed, issue #328. No bigger than an agent pod, it fits in what one frees, and goes first
+#  - a CD runner pod requests more CPU than the smallest Claude agent runner pod, for the same reason: with 750m it
+#    waited behind agent pods of 350m for the CPU each finished agent run freed, issue #487
 # It prints each pod's memory requests and limits, the runners' at maxRunners, and warns about containers of the pods
 # that always run with no memory request, e.g. the upstream charts' sidecars.
 # Needs helm, yq, jq, python3, kubectl and git, see bin/ci-apps.sh. Kustomize apps' sources are cloned, or read from
@@ -25,7 +27,7 @@
 # CI_APPS_WORK_DIR of the apps.yaml already rendered, and the check doesn't render it again.
 # Usage: bin/ci-local-memory.sh [<apps.yaml> [<kind.yaml>]]
 #   Default: local-cluster/apps/inputs/apps.yaml and resources/kind.yaml.
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -100,6 +102,30 @@ def quantity(value):
     return float(value)
 
 
+def cpu(value):
+    """Cores in a Kubernetes CPU quantity, e.g. 250m, 0.5 or 2."""
+    value = str(value)
+    return float(value[:-1]) / 1000 if value.endswith("m") else float(value)
+
+
+def millicores(value):
+    return f"{round(value * 1000)}m"
+
+
+def pod_cpu(spec):
+    """The pod's CPU request, its containers' and native sidecars', as the scheduler adds them."""
+    containers = list(spec.get("containers") or [])
+    containers += [c for c in spec.get("initContainers") or [] if c.get("restartPolicy") == "Always"]
+    total = 0
+    for container in containers:
+        resources = container.get("resources") or {}
+        r = (resources.get("requests") or {}).get("cpu")
+        l = (resources.get("limits") or {}).get("cpu")
+        # A container with a limit and no request requests its limit
+        total += cpu(r if r is not None else l if l is not None else 0)
+    return total
+
+
 def gi(value):
     return f"{value / 2**30:.2f}Gi"
 
@@ -140,6 +166,7 @@ def pod_memory(spec):
 
 always_on = []  # (where, replicas, request, limit)
 runners = []    # (where, kind, maxRunners, request, limit)
+runner_cpu = {}  # where: CPU request
 warnings = []
 failures = []
 
@@ -170,6 +197,7 @@ def workload(where, doc):
         runner_set = spec.get("runnerScaleSetName", "")
         runner_kind = "claude" if runner_set.startswith("claude-") else "cd" if runner_set.startswith("cd-") else "ci"
         runners.append((f"{name} runner", runner_kind, spec.get("maxRunners", 0), request, limit))
+        runner_cpu[f"{name} runner"] = pod_cpu(spec["template"]["spec"])
         if no_request:
             failures.append(f"{name}'s runner pod's containers {', '.join(no_request)} request no memory")
         if no_limit:
@@ -201,7 +229,7 @@ for name, replicas, request, limit in always_on:
 print(f"  {gi(total_request):>9} {gi(total_limit):>9}  total")
 print("\nRunners, each pod's request and limit, at most maxRunners at a time, the scheduler starts those that fit:")
 for name, runner_kind, max_runners, request, limit in runners:
-    print(f"  {gi(request):>9} {gi(limit):>9}  up to {max_runners} x {name}")
+    print(f"  {gi(request):>9} {gi(limit):>9} {millicores(runner_cpu[name]):>6} CPU  up to {max_runners} x {name}")
 
 one_of_each = {}
 for name, runner_kind, max_runners, request, limit in runners:
@@ -227,6 +255,15 @@ if cd_pods and claude_pods:
             failures.append(f"{name} requests {gi(request)}, more than the smallest Claude agent runner pod, "
                             f"{smallest_name}, {gi(smallest)}, so it can wait behind agent pods on a full node, "
                             "issue #328")
+    cd_cpu = [(runner_cpu[name], name) for _, name in cd_pods]
+    claude_cpu = [(runner_cpu[name], name) for _, name in claude_pods]
+    smallest, smallest_name = min(claude_cpu)
+    print(f"The smallest Claude agent runner pod requests {millicores(smallest)} CPU, {smallest_name}")
+    for request, name in cd_cpu:
+        if request > smallest:
+            failures.append(f"{name} requests {millicores(request)} CPU, more than the smallest Claude agent runner "
+                            f"pod, {smallest_name}, {millicores(smallest)}, so it can wait behind agent pods on a full "
+                            "node, issue #487")
 
 for warning in warnings:
     print(f"WARNING: {warning}")

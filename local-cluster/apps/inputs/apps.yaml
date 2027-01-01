@@ -1121,11 +1121,14 @@ spec:
                   # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need, up to
                   # its limit. It requests the chart's 1Gi, not 2Gi, so the pod, with the runner's 512Mi, requests no
                   # more than a Claude agent runner pod, 1536Mi: with 2Gi it waited behind the smaller agent pods, which
-                  # took the memory each finished agent run freed, while the node was full, issue #328.
-                  # bin/ci-local-memory.sh checks it
+                  # took the memory each finished agent run freed, while the node was full, issue #328. It requests
+                  # 100m CPU, as the agents' sidecar does, not the chart's 500m, so the pod, with the runner's 250m,
+                  # requests no more CPU than an agent runner pod either, 350m: with 750m it waited behind the agent
+                  # pods for the CPU each finished agent run freed, issue #487. BuildKit still uses up to its 4 CPUs
+                  # when the node has them free. bin/ci-local-memory.sh checks both
                   resources:
                     requests:
-                      cpu: 500m
+                      cpu: 100m
                       memory: 1Gi
                     limits:
                       cpu: "4"
@@ -1195,11 +1198,14 @@ spec:
                   # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need, up to
                   # its limit. It requests the chart's 1Gi, not 2Gi, so the pod, with the runner's 512Mi, requests no
                   # more than a Claude agent runner pod, 1536Mi: with 2Gi it waited behind the smaller agent pods, which
-                  # took the memory each finished agent run freed, while the node was full, issue #328.
-                  # bin/ci-local-memory.sh checks it
+                  # took the memory each finished agent run freed, while the node was full, issue #328. It requests
+                  # 100m CPU, as the agents' sidecar does, not the chart's 500m, so the pod, with the runner's 250m,
+                  # requests no more CPU than an agent runner pod either, 350m: with 750m it waited behind the agent
+                  # pods for the CPU each finished agent run freed, issue #487. BuildKit still uses up to its 4 CPUs
+                  # when the node has them free. bin/ci-local-memory.sh checks both
                   resources:
                     requests:
-                      cpu: 500m
+                      cpu: 100m
                       memory: 1Gi
                     limits:
                       cpu: "4"
@@ -1272,11 +1278,14 @@ spec:
                   # voters-api's Maven build, for both platforms, so it gets the memory the runner doesn't need, up to
                   # its limit. It requests the chart's 1Gi, not 2Gi, so the pod, with the runner's 512Mi, requests no
                   # more than a Claude agent runner pod, 1536Mi: with 2Gi it waited behind the smaller agent pods, which
-                  # took the memory each finished agent run freed, while the node was full, issue #328.
-                  # bin/ci-local-memory.sh checks it
+                  # took the memory each finished agent run freed, while the node was full, issue #328. It requests
+                  # 100m CPU, as the agents' sidecar does, not the chart's 500m, so the pod, with the runner's 250m,
+                  # requests no more CPU than an agent runner pod either, 350m: with 750m it waited behind the agent
+                  # pods for the CPU each finished agent run freed, issue #487. BuildKit still uses up to its 4 CPUs
+                  # when the node has them free. bin/ci-local-memory.sh checks both
                   resources:
                     requests:
-                      cpu: 500m
+                      cpu: 100m
                       memory: 1Gi
                     limits:
                       cpu: "4"
