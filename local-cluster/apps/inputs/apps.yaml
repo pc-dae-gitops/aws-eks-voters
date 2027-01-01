@@ -925,7 +925,7 @@ spec:
               # bin/ci-orchestrator-image.sh checks it
               # Flux image automation raises it to the latest 0.x.y release, in both clusters' apps, see
               # local-cluster/flux/image-automation.yaml
-              imageTag: "0.21.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
+              imageTag: "0.22.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
               storageClass: ${storageClass}
               # Agent runs at once across every repository, the chart's default is 2. Each run still starts only
               # when the node's free memory, by requests, covers agentMemory + reserveMemory, pc-dae-gitops/mac-k8s#239
