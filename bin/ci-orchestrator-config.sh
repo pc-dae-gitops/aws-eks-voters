@@ -10,10 +10,14 @@
 #    placeholder, and takes its ConfigMap's config.json
 #  - finds the mac-k8s commit that released the imageTag, the first whose images/claude-orchestrator/VERSION is it
 #  - loads that config with that commit's claude_orchestrator.config.load, as the server does when it starts
+#  - when the chart renders a scheduler.json and that commit has claude_orchestrator/scheduler.py, parses it with its
+#    parse_rules, as the server does when it rereads the file, and checks each scheduler value the release sets, e.g.
+#    maxRuns, is the one the server reads. The server keeps its previous rules, not exits, when it rejects the file,
+#    so a bad or dropped value would otherwise go unnoticed, issue #478
 # Needs helm, yq, git and python3. Clones mac-k8s with its history unless MAC_K8S_DIR is set to a full clone.
 # Usage: bin/ci-orchestrator-config.sh [<apps.yaml>...]
 #   Default: local-cluster/apps/inputs/apps.yaml and target-cluster/apps/inputs/apps.yaml.
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -111,6 +115,31 @@ config.load(sys.argv[1])
             continue
         fi
         echo "${where}: the ${tag} server, mac-k8s ${commit:0:7}, loads mac-k8s ${MAC_K8S_REF}'s rendered config"
+        scheduler="${work}/scheduler-${n}.json"
+        yq -r 'select(.kind == "ConfigMap") | .data["scheduler.json"] // ""' "${work}/rendered.yaml" | sed '/^---$/d' \
+            > "${scheduler}"
+        if [[ -s "${scheduler}" && -f "${src}/${IMAGE_DIR}/claude_orchestrator/scheduler.py" ]]; then
+            yq -o=json '.scheduler // {}' "${values}" > "${work}/scheduler-values-${n}.json"
+            if ! out="$(cd "${src}/${IMAGE_DIR}" && python3 -I -c '
+import json, sys
+sys.path.insert(0, ".")
+from claude_orchestrator import scheduler
+with open(sys.argv[1]) as f:
+    rules = scheduler.parse_rules(json.load(f) or {})
+with open(sys.argv[2]) as f:
+    wanted = json.load(f) or {}
+for key, value in wanted.items():
+    if key in rules and rules[key] != value:
+        raise ValueError(f"the release sets scheduler.{key} {value!r}, the server reads {rules[key]!r}")
+print(", ".join(f"{k} {v}" for k, v in rules.items() if k in ("enabled", "maxRuns", "agentMemory", "reserveMemory")))
+' "${scheduler}" "${work}/scheduler-values-${n}.json" 2>&1)"; then
+                fail "${where}: the ${tag} server, mac-k8s ${commit:0:7}, doesn't read the scheduler.json mac-k8s" \
+                    "${MAC_K8S_REF}'s chart renders as the release sets it, so it would keep its previous rules:" \
+                    "$(tail -1 <<<"${out}")"
+                continue
+            fi
+            echo "${where}: the ${tag} server reads the rendered scheduler rules: ${out}"
+        fi
         checked=$((checked + 1))
     done
 done

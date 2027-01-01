@@ -460,9 +460,10 @@ spec:
               githubConfigSecret: pc-dae-observability-claude-gha
               runnerScaleSetName: claude-pc-dae-observability
               minRunners: 0
-              # Two, not one: the authorise job and the agent job both run here, and with a maximum of one GitHub
-              # did not offer the agent job while the authorise job's runner was still registered, so it stayed queued
-              maxRunners: 2
+              # Three: the authorise job and the agent job both run here, and with a maximum of one GitHub did not
+              # offer the agent job while the authorise job's runner was still registered, so it stayed queued. The
+              # third lets the repository run an agent and the Claude reviewer at once, pc-dae-gitops/mac-k8s#239
+              maxRunners: 3
               region: local
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
@@ -574,9 +575,10 @@ spec:
               githubConfigSecret: pc-dae-voters-voters-claude-gha
               runnerScaleSetName: claude-pc-dae-voters-voters
               minRunners: 0
-              # Two, not one: the authorise job and the agent job both run here, and with a maximum of one GitHub
-              # did not offer the agent job while the authorise job's runner was still registered, so it stayed queued
-              maxRunners: 2
+              # Three: the authorise job and the agent job both run here, and with a maximum of one GitHub did not
+              # offer the agent job while the authorise job's runner was still registered, so it stayed queued. The
+              # third lets the repository run an agent and the Claude reviewer at once, pc-dae-gitops/mac-k8s#239
+              maxRunners: 3
               region: local
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
@@ -688,9 +690,10 @@ spec:
               githubConfigSecret: pc-dae-gitops-mac-k8s-claude-gha
               runnerScaleSetName: claude-pc-dae-gitops-mac-k8s
               minRunners: 0
-              # Two, not one: the authorise job and the agent job both run here, and with a maximum of one GitHub
-              # did not offer the agent job while the authorise job's runner was still registered, so it stayed queued
-              maxRunners: 2
+              # Three: the authorise job and the agent job both run here, and with a maximum of one GitHub did not
+              # offer the agent job while the authorise job's runner was still registered, so it stayed queued. The
+              # third lets the repository run an agent and the Claude reviewer at once, pc-dae-gitops/mac-k8s#239
+              maxRunners: 3
               region: local
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
@@ -802,9 +805,10 @@ spec:
               githubConfigSecret: pc-dae-gitops-aws-eks-voters-claude-gha
               runnerScaleSetName: claude-pc-dae-gitops-aws-eks-voters
               minRunners: 0
-              # Two, not one: the authorise job and the agent job both run here, and with a maximum of one GitHub
-              # did not offer the agent job while the authorise job's runner was still registered, so it stayed queued
-              maxRunners: 2
+              # Three: the authorise job and the agent job both run here, and with a maximum of one GitHub did not
+              # offer the agent job while the authorise job's runner was still registered, so it stayed queued. The
+              # third lets the repository run an agent and the Claude reviewer at once, pc-dae-gitops/mac-k8s#239
+              maxRunners: 3
               region: local
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
@@ -923,6 +927,10 @@ spec:
               # local-cluster/flux/image-automation.yaml
               imageTag: "0.19.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
               storageClass: ${storageClass}
+              # Agent runs at once across every repository, the chart's default is 2. Each run still starts only
+              # when the node's free memory, by requests, covers agentMemory + reserveMemory, pc-dae-gitops/mac-k8s#239
+              scheduler:
+                maxRuns: 3
               config:
                 dryRun: false
                 runnerPrefix: local
