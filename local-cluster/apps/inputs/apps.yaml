@@ -967,7 +967,7 @@ spec:
               # bin/ci-orchestrator-image.sh checks it
               # Flux image automation raises it to the latest 0.x.y release, in both clusters' apps, see
               # local-cluster/flux/image-automation.yaml
-              imageTag: "0.25.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
+              imageTag: "0.26.0" # {"$imagepolicy": "flux-system:claude-orchestrator:tag"}
               storageClass: ${storageClass}
               # The read-only New Relic key for the daily review's observability sweep, the secret above. Releases
               # before 0.20.0 don't read it
