@@ -37,7 +37,7 @@ spec:
           votersApiImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-api:tag"}
           votersDbImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-db:tag"}
           votersLoaderImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-loader:tag"}
-          votersElectionManagerImageTag: "1.3.1" # {"$imagepolicy": "flux-system:voters-election-manager:tag"}
+          votersElectionManagerImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-election-manager:tag"}
           votersSimEngineImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-sim-engine:tag"}
           votersSimApiImageTag: "1.3.1" # {"$imagepolicy": "flux-system:voters-sim-api:tag"}
           # The tag of any image without its own setting above, nothing raises it
