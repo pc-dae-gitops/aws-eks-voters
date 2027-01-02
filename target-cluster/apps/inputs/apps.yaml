@@ -12,9 +12,10 @@ spec:
       # applied by tofu-controller from the same branch, see the mac-k8s README's App infrastructure. The database is
       # RDS, at voters-db.${dnsSuffix}, loaded by the voters repository's bin/setup-aws.sh. Its password is
       # VOTERS_PGPASSWORD, set it in your bash profile, RDS doesn't allow /, @, " or spaces. The app also runs the
-      # election manager and the simulator, at https://voters.${dnsSuffix}/simulator/. The voters-api,
-      # voters-election-manager, voters-sim-engine and voters-sim-api images are on Docker Hub, pushed by the voters
-      # repository's bin/build-images.sh
+      # election manager and the simulator, at https://voters.${dnsSuffix}/simulator/, and voters-mcp, a read-only MCP
+      # server over the API and the simulator, with a ClusterIP Service only. The voters-api, voters-election-manager,
+      # voters-sim-engine, voters-sim-api and voters-mcp images are on Docker Hub, pushed by the voters repository's
+      # bin/build-images.sh
       - name: voters
         namespace: voters
         source:
@@ -37,6 +38,7 @@ spec:
           votersElectionManagerImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-election-manager:tag"}
           votersSimEngineImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-sim-engine:tag"}
           votersSimApiImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-sim-api:tag"}
+          votersMcpImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-mcp:tag"}
           # The tag of any image without its own setting above, nothing raises it
           votersImageTag: "1.3.0"
           # OpenTelemetry tracing off, issue #405: the otel gateway and Tempo it sent traces to are removed. New Relic APM,
