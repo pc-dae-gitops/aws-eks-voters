@@ -5,10 +5,10 @@
 # LOCAL_CORE_MEMORY as the pods that always run, and a runner pod's native sidecars, e.g. BuildKit, in its request. It
 # passes when they and one runner of each kind fit in LOCAL_DOCKER_MEMORY less the kind configuration's systemReserved
 # and evictionHard memory, and fails when they don't, a runner pod doesn't limit its memory, or a CD runner pod
-# requests more than the smallest Claude agent runner pod.
+# requests more memory, or more CPU, than the smallest Claude agent runner pod.
 # Needs python3, kubectl and yq.
 # Usage: bin/ci-local-memory-test.sh
-# Version: 1.1
+# Version: 1.2
 
 set -euo pipefail
 
@@ -16,8 +16,9 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." &>/dev/null && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
-# runner_set <dir> <scale set> <maxRunners> <runner limit> [<sidecar request>]: an AutoscalingRunnerSet, a listener
-# requesting 64Mi, a runner requesting 1Gi, and a native sidecar when its request is given
+# runner_set <dir> <scale set> <maxRunners> <runner limit> [<sidecar request> [<sidecar CPU request>]]: an
+# AutoscalingRunnerSet, a listener requesting 64Mi, a runner requesting 1Gi and 250m CPU, and a native sidecar, with
+# 100m CPU unless its CPU request is given, when its request is given. The plain init container's requests don't count
 function runner_set() {
     mkdir -p "${work}/rendered/$1"
     cat > "${work}/rendered/$1/upstream.yaml" <<YAML
@@ -37,12 +38,12 @@ spec:
     spec:
       initContainers:
         - name: init
-          resources: {requests: {memory: 8Gi}}
+          resources: {requests: {memory: 8Gi, cpu: "2"}}
 $(if [[ -n "${5:-}" ]]; then printf '%s\n' '        - name: buildkit' '          restartPolicy: Always' \
-    "          resources: {requests: {memory: $5}, limits: {memory: 4Gi}}"; fi)
+    "          resources: {requests: {memory: $5, cpu: ${6:-100m}}, limits: {memory: 4Gi}}"; fi)
       containers:
         - name: runner
-          resources: {requests: {memory: 1Gi}$(if [[ -n "$4" ]]; then echo ", limits: {memory: $4}"; fi)}
+          resources: {requests: {memory: 1Gi, cpu: 250m}$(if [[ -n "$4" ]]; then echo ", limits: {memory: $4}"; fi)}
 YAML
 }
 runner_set claude claude-example 3 4Gi 2Gi
@@ -181,8 +182,9 @@ function expect() {
 # 2Gi, ci 1Gi, 7Gi
 expect pass "they fit in 16Gi less 3Gi" 16Gi \
     "Node allocatable memory: 13.00Gi" "3.56Gi    " "request 10.56Gi of 13.00Gi" "memory checks passed" \
-    "3.00Gi    6.00Gi  up to 1 x cd: AutoscalingRunnerSet cd-example runner" \
+    "3.00Gi    6.00Gi   350m CPU  up to 1 x cd: AutoscalingRunnerSet cd-example runner" \
     "The smallest Claude agent runner pod requests 3.00Gi" \
+    "The smallest Claude agent runner pod requests 350m CPU" \
     "1 x app: StatefulSet db" "2 x obs: Deployment grafana" "grafana containers sidecar request no memory"
 expect fail "they don't fit in 13Gi less 3Gi" 13Gi "request 10.56Gi, more than the node's 10.00Gi"
 # A CD runner pod bigger than the smallest agent runner pod waits behind agent pods, issue #328. A scale set with
@@ -194,6 +196,11 @@ expect fail "a CD runner pod bigger than the smallest agent runner pod" 16Gi \
     "AutoscalingRunnerSet cd-example runner requests 3.00Gi, more than the smallest Claude agent runner pod, claude: AutoscalingRunnerSet claude-example runner, 2.50Gi"
 rm -rf "${work}/rendered/claude-off"
 runner_set claude claude-example 3 4Gi 2Gi
+# Nor may it request more CPU, issue #487: a CPU request in cores, not millicores, is read too
+runner_set cd cd-example 1 2Gi 2Gi 0.5
+expect fail "a CD runner pod requesting more CPU than the smallest agent runner pod" 16Gi \
+    "AutoscalingRunnerSet cd-example runner requests 750m CPU, more than the smallest Claude agent runner pod, claude: AutoscalingRunnerSet claude-example runner, 350m"
+runner_set cd cd-example 1 2Gi 2Gi
 runner_set ci example-runners 3 ""
 expect fail "a runner pod with no memory limit" 16Gi "AutoscalingRunnerSet example-runners's runner pod's containers runner don't limit memory"
 
