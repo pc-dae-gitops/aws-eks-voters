@@ -86,6 +86,10 @@ jobs:
       # The Claude orchestration server merges only for repositories whose claude.yaml turns the agent's merge job off,
       # and this repository's merge job is only off when the server merges for it
       - run: bin/ci-orchestrator-merge.sh
+      # Each repository with an eventsNamespace has its general runners send its events to the server, so the
+      # scheduler starts its agent runs within maxRuns, and this repository's claude.yaml opts in with the
+      # workflow_dispatch inputs, issue #481
+      - run: bin/ci-orchestrator-events.sh
 
   workflows:
     needs: changes
@@ -100,6 +104,8 @@ jobs:
         run: bin/ci-runs-on-test.sh
       - name: claude.yaml's merge-on-approval matches the Claude orchestration server's merge
         run: bin/ci-orchestrator-merge.sh
+      - name: claude.yaml's notify-orchestrator has its workflow_dispatch inputs and the server's eventsNamespace
+        run: bin/ci-orchestrator-events.sh
 
   markdown:
     needs: changes
@@ -147,5 +153,7 @@ jobs:
         run: bin/ci-orchestrator-image-test.sh
       - name: Test bin/ci-orchestrator-config.sh
         run: bin/ci-orchestrator-config-test.sh
+      - name: Test bin/ci-orchestrator-events.sh
+        run: bin/ci-orchestrator-events-test.sh
       - name: Test bin/ci-image-automation.sh
         run: bin/ci-image-automation-test.sh

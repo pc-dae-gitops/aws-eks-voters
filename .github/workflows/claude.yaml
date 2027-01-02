@@ -2,7 +2,12 @@
 # request comment, or open an issue, and the agent answers with a comment or makes the change with a pull request. A
 # human reviews and approves its pull requests, it can't merge them itself. The Claude orchestration server, the
 # claude-orchestrator app in the apps.yaml files, merges them once approved, with merge: true for this repository, so
-# merge-on-approval is false and the agent's merge job doesn't run too, see bin/ci-orchestrator-merge.sh
+# merge-on-approval is false and the agent's merge job doesn't run too, see bin/ci-orchestrator-merge.sh. The
+# orchestration server also decides when the agent runs, pc-dae-gitops/mac-k8s#204 and issue #481: the notify job sends
+# it each event authorise allows, and it starts the agent with a workflow_dispatch of this workflow, naming the event,
+# when the cluster has room, in priority order, within its scheduler.maxRuns. When it doesn't take the event, after
+# retrying for about a minute, the agent runs directly, see notify-orchestrator in mac-k8s's claude-agent.yaml.
+# bin/ci-orchestrator-events.sh checks the server has this repository's eventsNamespace
 name: Claude agent
 
 on:
@@ -14,6 +19,34 @@ on:
     types: [created]
   pull_request_review:
     types: [submitted]
+  # The orchestration server starts the agent for an event it queued. The inputs are only a reference, claude-agent.yaml's
+  # authorise reads the event from the API and authorises it again
+  workflow_dispatch:
+    inputs:
+      event:
+        description: The event's name, issues, issue_comment, pull_request_review, pull_request_review_comment or resume
+        type: string
+        required: true
+      action:
+        description: The event's action, e.g. opened, labeled, created or submitted
+        type: string
+        default: ""
+      number:
+        description: The issue or pull request number
+        type: string
+        required: true
+      object-id:
+        description: The comment's or review's ID, 0 for an issues or resume event
+        type: string
+        default: "0"
+      sender:
+        description: Who the event was from
+        type: string
+        required: true
+      activity:
+        description: The orchestration server's activity, owner/repo#number
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -23,6 +56,7 @@ jobs:
     uses: pc-dae-gitops/mac-k8s/.github/workflows/claude-agent.yaml@main
     with:
       merge-on-approval: false
+      notify-orchestrator: true
     # Explicitly, secrets: inherit only passes secrets to a reusable workflow in the caller's organisation
     secrets:
       CLAUDE_AGENT_APP_ID: ${{ secrets.CLAUDE_AGENT_APP_ID }}

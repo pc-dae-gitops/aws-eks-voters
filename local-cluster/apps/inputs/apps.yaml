@@ -189,6 +189,15 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The notify job of the repository's Claude agent, with notify-orchestrator, runs here and sends each event
+              # to the orchestration server's events API, so the server queues the agent run and starts it only within
+              # scheduler.maxRuns and when the node has room. Without it notify falls back and the agent runs directly,
+              # outside the limit, which overloaded the node, issue #481. The claude-orchestrator app's
+              # config.repositories names this namespace as the repository's eventsNamespace, bin/ci-orchestrator-events.sh
+              # checks the two match
+              orchestratorEvents:
+                enabled: true
+                url: http://claude-orchestrator.claude-orchestrator.svc:8080
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
               # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
               # README.md
@@ -250,6 +259,15 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The notify job of the repository's Claude agent, with notify-orchestrator, runs here and sends each event
+              # to the orchestration server's events API, so the server queues the agent run and starts it only within
+              # scheduler.maxRuns and when the node has room. Without it notify falls back and the agent runs directly,
+              # outside the limit, which overloaded the node, issue #481. The claude-orchestrator app's
+              # config.repositories names this namespace as the repository's eventsNamespace, bin/ci-orchestrator-events.sh
+              # checks the two match
+              orchestratorEvents:
+                enabled: true
+                url: http://claude-orchestrator.claude-orchestrator.svc:8080
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
               # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
               # README.md
@@ -311,6 +329,15 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The notify job of the repository's Claude agent, with notify-orchestrator, runs here and sends each event
+              # to the orchestration server's events API, so the server queues the agent run and starts it only within
+              # scheduler.maxRuns and when the node has room. Without it notify falls back and the agent runs directly,
+              # outside the limit, which overloaded the node, issue #481. The claude-orchestrator app's
+              # config.repositories names this namespace as the repository's eventsNamespace, bin/ci-orchestrator-events.sh
+              # checks the two match
+              orchestratorEvents:
+                enabled: true
+                url: http://claude-orchestrator.claude-orchestrator.svc:8080
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
               # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
               # README.md
@@ -374,6 +401,15 @@ spec:
               runnerImage: docker.io/paulcarltondae/arc-runner:0.7.0 # {"$imagepolicy": "flux-system:arc-runner"}
               storageClass: ${storageClass}
               clusterType: ${clusterType}
+              # The notify job of the repository's Claude agent, with notify-orchestrator, runs here and sends each event
+              # to the orchestration server's events API, so the server queues the agent run and starts it only within
+              # scheduler.maxRuns and when the node has room. Without it notify falls back and the agent runs directly,
+              # outside the limit, which overloaded the node, issue #481. The claude-orchestrator app's
+              # config.repositories names this namespace as the repository's eventsNamespace, bin/ci-orchestrator-events.sh
+              # checks the two match
+              orchestratorEvents:
+                enabled: true
+                url: http://claude-orchestrator.claude-orchestrator.svc:8080
               # The listener idles on a long poll, about 1m CPU and 10Mi. The chart's default requests, 500m and 1Gi,
               # for the eleven scale sets reserved 5.5 CPUs and 11Gi of the Mac's memory, see the Memory section of
               # README.md
@@ -952,19 +988,27 @@ spec:
                 actions:
                   enabled: true
                   dryRun: false
+                # eventsNamespace, the namespace of the repository's general runners, whose arc-runners release has
+                # orchestratorEvents on, lets its notify job send the server the repository's events, so the scheduler,
+                # not the events themselves, starts its agent runs, within scheduler.maxRuns, issue #481. See "Turning
+                # it on for a repository" in mac-k8s's images/claude-orchestrator/README.md
                 repositories:
                   - repo: pc-dae/observability
                     namespace: claude-pc-dae-observability
                     merge: true
+                    eventsNamespace: arc-pc-dae-observability-runners
                   - repo: pc-dae-voters/voters
                     namespace: claude-pc-dae-voters-voters
                     merge: true
+                    eventsNamespace: arc-pc-dae-voters-voters-runners
                   - repo: pc-dae-gitops/mac-k8s
                     namespace: claude-pc-dae-gitops-mac-k8s
                     merge: true
+                    eventsNamespace: arc-pc-dae-gitops-mac-k8s-runners
                   - repo: pc-dae-gitops/aws-eks-voters
                     namespace: claude-pc-dae-gitops-aws-eks-voters
                     merge: true
+                    eventsNamespace: arc-pc-dae-gitops-aws-eks-voters-runners
       # CD runners, one runner scale set per repository, cd-<owner>-<repository>, for the repository's cd.yaml to run on.
       # Only they get the write-scoped Docker Hub token, to push images to docker.io, so the Claude agent runners and the
       # general runners don't have it. DOCKER_HUB_WRITE is set by ~/.bash_creds.sh. They have no cluster access.
