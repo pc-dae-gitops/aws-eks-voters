@@ -49,3 +49,15 @@ kubeadmConfigPatches:
       nodefs.available: "0%"
       nodefs.inodesFree: "0%"
       imagefs.available: "0%"
+  # etcd logs a warning for each apply over 100ms and each request over 300ms, its defaults for a dedicated SSD. On the
+  # Docker VM's disk, shared with the runners' builds, applies take 100ms to 1s while runners are busy, so etcd logged
+  # over 2,000 warnings an hour and fired KubePodLogWarnings, issue #538. Warn at 500ms and 1s, so the warnings and the
+  # alert mean etcd is slow, not the laptop busy. Use extraArgs' map form, as the metrics extra does, so kind merges
+  # this patch's etcd arguments with the extra's rather than replacing them.
+  - |
+    kind: ClusterConfiguration
+    etcd:
+      local:
+        extraArgs:
+          warning-apply-duration: 500ms
+          warning-unary-request-duration: 1s

@@ -4,10 +4,11 @@
 # this repository's resources/kind.yaml and fails when the configuration has more than one node, sets no
 # systemReserved memory, sets only some of evictionHard's thresholds, uses a variable kind-cluster.sh doesn't set, or
 # when host-data is an extra and the node doesn't mount /var/local-host-data, and when .envrc names an extra that
-# doesn't exist.
+# doesn't exist, and when etcd's warning thresholds are missing or too low, or a ClusterConfiguration patch's extraArgs
+# is a list, which kind would replace rather than merge.
 # Needs yq and envsubst, which bin/ci-tools.sh installs.
 # Usage: bin/ci-kind-config-test.sh
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -27,6 +28,12 @@ YAML
 cat > "${work}/mac-k8s/resources/kind-extras/metrics.yaml" <<'YAML'
 cluster:
   kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    etcd:
+      local:
+        extraArgs:
+          listen-metrics-urls: http://0.0.0.0:2381
   - |
     kind: KubeletConfiguration
     serverTLSBootstrap: true
@@ -79,6 +86,15 @@ expect fail "a variable kind-cluster.sh doesn't set" "${work}/unset.yaml" "${wor
     'variable ${KIND_NO_SUCH_VARIABLE} not set'
 variant unlabelled 'del(.nodes[0].labels)'
 expect fail "a node that isn't ingress-ready" "${work}/unlabelled.yaml" "${work}/good.envrc" "labelled ingress-ready"
+variant etcd_default 'del(.kubeadmConfigPatches[] | select(test("kind: ClusterConfiguration")))'
+expect fail "etcd's default warning thresholds" "${work}/etcd_default.yaml" "${work}/good.envrc" \
+    "no ClusterConfiguration patch sets etcd's warning-apply-duration"
+variant etcd_low '(.kubeadmConfigPatches[] | select(test("kind: ClusterConfiguration"))) |= sub("warning-unary-request-duration: 1s", "warning-unary-request-duration: 300ms")'
+expect fail "etcd's request warning below 1s" "${work}/etcd_low.yaml" "${work}/good.envrc" \
+    "etcd's warning-unary-request-duration is 300ms, below 1000ms"
+variant etcd_list '.kubeadmConfigPatches += ["kind: ClusterConfiguration\netcd:\n  local:\n    extraArgs:\n    - name: warning-apply-duration\n      value: 500ms\n"]'
+expect fail "a ClusterConfiguration patch with extraArgs' list form" "${work}/etcd_list.yaml" "${work}/good.envrc" \
+    "has an extraArgs that isn't a map"
 expect fail "an extra that doesn't exist" "${ROOT_DIR}/resources/kind.yaml" "${work}/missing.envrc" \
     "kind extra no-such-extra"
 # host-data's mount is in its extra, so without the extra's file there's no mount

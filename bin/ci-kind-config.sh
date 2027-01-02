@@ -12,11 +12,15 @@
 #  - its KubeletConfiguration patches, the extras' too, parse, set systemReserved.memory, and set evictionHard's
 #    memory.available and kind's nodefs.available, nodefs.inodesFree and imagefs.available: setting evictionHard
 #    replaces kind's, and a threshold left out is 0, so the kubelet wouldn't evict pods when the VM's memory runs out
+#  - its ClusterConfiguration patches, the extras' too, use extraArgs' map form, so kind merges them rather than one
+#    replacing another's list, and set etcd's warning-apply-duration to at least 500ms and
+#    warning-unary-request-duration to at least 1s: etcd's defaults, 100ms and 300ms, are for a dedicated SSD, and on
+#    the Docker VM's shared disk etcd logged thousands of warnings an hour and fired KubePodLogWarnings, issue #538
 # Needs yq, git and envsubst, which bin/ci-tools.sh installs. Clones mac-k8s at MAC_K8S_REF, default main, unless
 # MAC_K8S_DIR is set to a clone.
 # Usage: bin/ci-kind-config.sh [<kind.yaml> [<.envrc>]]
 #   Default: resources/kind.yaml and .envrc. Prints the rendered configuration with CI_KIND_CONFIG_PRINT=true.
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -105,9 +109,11 @@ if grep -qw host-data <<<"${extras}"; then
         fail "host-data is an extra, but its node doesn't mount /var/local-host-data"
 fi
 
-# The KubeletConfiguration patches, merged in order, as kubeadm applies them
+# The KubeletConfiguration and ClusterConfiguration patches, merged in order, as kubeadm applies them
 kubelet="${work}/kubelet.yaml"
 echo '{}' > "${kubelet}"
+cluster_config="${work}/cluster-config.yaml"
+echo '{}' > "${cluster_config}"
 count="$(yq '.kubeadmConfigPatches | length' "${rendered}")"
 for ((i = 0; i < count; i++)); do
     yq ".kubeadmConfigPatches[${i}]" "${rendered}" > "${work}/patch.yaml"
@@ -119,6 +125,13 @@ for ((i = 0; i < count; i++)); do
         export PATCH="${work}/patch.yaml"
         yq -i '. * load(strenv(PATCH))' "${kubelet}"
     fi
+    if [[ "$(yq '.kind' "${work}/patch.yaml")" == "ClusterConfiguration" ]]; then
+        [[ "$(yq '[.. | select(has("extraArgs")) | .extraArgs | select(tag != "!!map")] | length' \
+            "${work}/patch.yaml")" == "0" ]] ||
+            fail "kubeadmConfigPatches[${i}] has an extraArgs that isn't a map, kind would replace, not merge, it"
+        export PATCH="${work}/patch.yaml"
+        yq -i '. * load(strenv(PATCH))' "${cluster_config}"
+    fi
 done
 [[ "$(yq '.systemReserved.memory // ""' "${kubelet}")" != "" ]] ||
     fail "no KubeletConfiguration patch sets systemReserved.memory"
@@ -127,10 +140,34 @@ for threshold in memory.available nodefs.available nodefs.inodesFree imagefs.ava
         fail "no KubeletConfiguration patch sets evictionHard's ${threshold}, setting evictionHard replaces kind's"
 done
 
+# duration_ms <duration>: a duration of ms or s, e.g. 500ms or 1s, in milliseconds, empty when it isn't one
+function duration_ms() {
+    if [[ "$1" =~ ^([0-9]+)ms$ ]]; then
+        echo "${BASH_REMATCH[1]}"
+    elif [[ "$1" =~ ^([0-9]+)s$ ]]; then
+        echo "$((BASH_REMATCH[1] * 1000))"
+    fi
+}
+# etcd_warning <flag> <minimum ms>: etcd's warning threshold is set to at least the minimum
+function etcd_warning() {
+    local value ms
+    value="$(yq ".etcd.local.extraArgs[\"$1\"] // \"\"" "${cluster_config}")"
+    ms="$(duration_ms "${value}")"
+    if [[ -z "${ms}" ]]; then
+        fail "no ClusterConfiguration patch sets etcd's $1 to a duration in ms or s, it is '${value}'"
+    elif [[ "${ms}" -lt "$2" ]]; then
+        fail "etcd's $1 is ${value}, below $2ms, etcd warns whenever the Docker VM's disk is busy"
+    fi
+}
+etcd_warning warning-apply-duration 500
+etcd_warning warning-unary-request-duration 1000
+
 if [[ "${failures}" -gt 0 ]]; then
     echo "${failures} kind configuration check(s) failed" >&2
     exit 1
 fi
 echo "kind configuration checks passed, extras: ${extras}, systemReserved memory" \
     "$(yq '.systemReserved.memory' "${kubelet}"), evictionHard memory.available" \
-    "$(yq '.evictionHard["memory.available"]' "${kubelet}")"
+    "$(yq '.evictionHard["memory.available"]' "${kubelet}"), etcd warnings at" \
+    "$(yq '.etcd.local.extraArgs["warning-apply-duration"]' "${cluster_config}") apply and" \
+    "$(yq '.etcd.local.extraArgs["warning-unary-request-duration"]' "${cluster_config}") request"
