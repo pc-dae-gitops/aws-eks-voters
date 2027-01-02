@@ -37,7 +37,7 @@ spec:
           # latest 1.x.y release, issue #433, see local-cluster/flux/image-automation.yaml
           votersApiImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-api:tag"}
           votersDbImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-db:tag"}
-          votersLoaderImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-loader:tag"}
+          votersLoaderImageTag: "1.5.0" # {"$imagepolicy": "flux-system:voters-loader:tag"}
           votersElectionManagerImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-election-manager:tag"}
           votersSimEngineImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-sim-engine:tag"}
           votersSimApiImageTag: "1.4.0" # {"$imagepolicy": "flux-system:voters-sim-api:tag"}
