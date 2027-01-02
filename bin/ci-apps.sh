@@ -71,6 +71,10 @@
 #    http://claude-orchestrator.<its namespace>.svc:8080. A cluster without it has no sessionStore.enabled release. When
 #    rendered, a release with sessionStore.enabled has CLAUDE_AGENT_SESSION_STORE_URL, its URL, in its runner container,
 #    and its projected token mounted at sessionStore.mountPath, default /var/run/secrets/claude-session-store.
+#  - The claude-orchestrator's daily review, issue #483: its newRelicApiKeySecret names one of the app's secrets, whose
+#    key is a ${...} reference, never the key itself. config.dailyReview.enabled, when set, is a boolean, and when true
+#    only on a kind cluster, with repo one of config.repositories, and with a New Relic accountId, digits, a US
+#    or EU region, a cluster and newRelicApiKeySecret.
 #  - On a cluster that isn't kind, kindCluster not "true", every arc-runners chart release sets listener.resources'
 #    CPU and memory requests, the CPU no more than 100m: the listener idles on a long poll, about 1m CPU, and the
 #    chart's default requests, 500m and 1Gi, reserved so much of the EKS cluster's CPU that its CD runners couldn't be
@@ -598,6 +602,70 @@ function claude_access() {
             .namespace == strenv(NS))] | length > 0' "${apps}" > /dev/null ||
             fail "${eks_config}: claude_agent_namespaces names ${ns}, which isn't a claude-* app's namespace in ${apps}"
     done
+}
+
+# orchestrator_daily_review <apps.yaml> <cluster-config.yaml>: the claude-orchestrator's daily review, issue #483 and
+# pc-dae-gitops/mac-k8s#250. Its newRelicApiKeySecret, when it names one, is one of the app's secrets, with its key, a
+# ${...} reference to an environment variable, never the key in the file. config.dailyReview.enabled, when set, is a
+# boolean, and when true: only on a kind cluster, as each cluster's session store holds only its own runners'
+# transcripts and two servers would both update the same daily-review issue, with repo set, one of
+# config.repositories, not left to default to the first, and, with newRelic.accountId, an account ID, digits, as
+# release values only get cluster-config's variables, newRelic.region US or EU, newRelic.cluster set, and newRelicApiKeySecret, without which the sweep is off
+function orchestrator_daily_review() {
+    local apps="$1" kind values secret key value enabled repo account region cluster
+    kind="$(yq -r '.data.kindCluster // "false"' "$2")"
+    values="$(APP="${ORCHESTRATOR_APP}" yq -o=json -I=0 '[.spec.defaultValues.apps // [] | .[] |
+        select(.name == strenv(APP)) | .releases // [] | .[] | .values // {}] | .[0] // {}' "${apps}")"
+    [[ "${values}" != "{}" ]] || return 0
+    secret="$(yq -r '.newRelicApiKeySecret.name // ""' <<<"${values}")"
+    key="$(yq -r '.newRelicApiKeySecret.key // "new_relic_api_key"' <<<"${values}")"
+    if [[ -n "${secret}" ]]; then
+        # shellcheck disable=SC2016 # $s is a yq variable
+        value="$(APP="${ORCHESTRATOR_APP}" S="${secret}" K="${key}" yq -r '[.spec.defaultValues.apps[] |
+            select(.name == strenv(APP)) | .secrets // {} | to_entries | .[] |
+            select((.key | split("/") | .[-1]) == strenv(S)) | .value] | .[0] // {} | .[strenv(K)] // "" | tostring' \
+            "${apps}")"
+        [[ "${value}" =~ ^\$\{[A-Za-z_][A-Za-z0-9_]*\}$ ]] ||
+            fail "${apps}: ${ORCHESTRATOR_APP}'s newRelicApiKeySecret names ${secret} ${key}, but its ${secret} secret's" \
+                "${key} is ${value:-unset}, not a \${...} reference to an environment variable, e.g." \
+                "\${CLAUDE_NEWRELIC_API_KEY}, never put the key in the file"
+    fi
+    enabled="$(yq -r '.config.dailyReview // {} | select(has("enabled")) | .enabled | tag' <<<"${values}")"
+    if [[ -n "${enabled}" && "${enabled}" != "!!bool" ]]; then
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.enabled is a ${enabled}, not a boolean"
+        return 0
+    fi
+    [[ "$(yq -r '.config.dailyReview.enabled // false' <<<"${values}")" == "true" ]] || return 0
+    [[ "${kind}" == "true" ]] ||
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview is on on a cluster that isn't kind, only the kind" \
+            "cluster's server has it, its session store holds only its own runners' transcripts and two servers would" \
+            "both update the same daily-review issue"
+    repo="$(yq -r '.config.dailyReview.repo // ""' <<<"${values}")"
+    if [[ -z "${repo}" ]]; then
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview has no repo, it would default to the first of" \
+            "config.repositories, set it"
+    else
+        R="${repo}" yq --exit-status '[.config.repositories // [] | .[] |
+            select((.repo | downcase) == (strenv(R) | downcase))] | length > 0' <<<"${values}" > /dev/null ||
+            fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.repo ${repo} isn't one of config.repositories"
+    fi
+    account="$(yq -r '.config.dailyReview.newRelic.accountId // "" | tostring' <<<"${values}")"
+    [[ -n "${account}" ]] || return 0
+    # Digits, not ${NEWRELIC_ACCOUNT_ID}: release values only get flux/cluster-config.yaml's variables, not
+    # deploy-apps.sh's, so the server would get the reference, refuse it and exit
+    [[ "${account}" =~ ^[0-9]{1,12}$ ]] ||
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.newRelic.accountId, ${account}, isn't an account ID," \
+            "digits, release values only get flux/cluster-config.yaml's variables, so write the ID itself"
+    region="$(yq -r '.config.dailyReview.newRelic.region // "US" | tostring' <<<"${values}")"
+    [[ "${region}" == "US" || "${region}" == "EU" ]] ||
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.newRelic.region, ${region}, isn't US or EU"
+    cluster="$(yq -r '.config.dailyReview.newRelic.cluster // "" | tostring' <<<"${values}")"
+    [[ -n "${cluster}" ]] ||
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.newRelic has no cluster, set it to" \
+            "the cluster's name in New Relic, e.g. \${clusterName}"
+    [[ -n "${secret}" ]] ||
+        fail "${apps}: ${ORCHESTRATOR_APP}'s config.dailyReview.newRelic has an accountId but no" \
+            "newRelicApiKeySecret, so the server has no NEW_RELIC_API_KEY and the sweep is off"
 }
 
 # claude_newrelic <apps.yaml>: the Claude agent runner sets' read-only New Relic access, nr-query, #405 and
@@ -2164,6 +2232,7 @@ for apps in "${apps_files[@]}"; do
         target_reader "${apps}" "${cluster_config}"
         claude_access "${apps}" "${cluster_config}"
         claude_newrelic "${apps}"
+        orchestrator_daily_review "${apps}" "${cluster_config}"
         nr_agent_logs "${apps}"
         nr_agent_log_lines "${apps}"
         newrelic_tf_vars "${apps}"

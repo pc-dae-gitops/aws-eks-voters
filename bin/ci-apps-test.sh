@@ -17,7 +17,10 @@
 # with the target cluster's Grafana, or with its own Grafana's ingress without runner.hostAliases for it,
 # or on a cluster that isn't kind AWS_REGION or its namespace in the EKS config's claude_agent_namespaces, an EKS config
 # naming a namespace without a claude-* app, a claude-orchestrator app without runnerPrefix, with one other than local on a kind cluster, or other than its Claude agent runner sets' prefix on a cluster that isn't kind,
-# or with a mac-k8s chart that doesn't declare it, on a kind cluster without a variable config.contextBundle.cluster, with config.actions.enabled or dryRun not a boolean, with actions on
+# or with a mac-k8s chart that doesn't declare it, on a kind cluster without a variable config.contextBundle.cluster,
+# with config.dailyReview on a cluster that isn't kind, not a boolean, without a repo or one not in its repositories,
+# with a New Relic key that isn't an environment variable, a newRelicApiKeySecret that isn't its secret, or a New Relic
+# account without a key, an ID, a US or EU region or a cluster, with config.actions.enabled or dryRun not a boolean, with actions on
 # and admissionPolicy off, deniedNamespaces without flux-system, or a mac-k8s chart without config.actions, two of them, one with a GitHub App ID that isn't an environment variable or a repository in a namespace that isn't a Claude
 # agent runner set's, a Claude agent runner set without sessionStore, with another sessionStore.url or a namespace the
 # orchestrator doesn't let in, on a cluster with the orchestrator, or with sessionStore on one without it, a distributed
@@ -1481,7 +1484,8 @@ TARGET_APPS="${ROOT_DIR}/target-cluster/apps/inputs/apps.yaml"
 ORCHESTRATOR='.spec.defaultValues.apps[] | select(.name == "claude-orchestrator")'
 VOTERS_RUNNER='.spec.defaultValues.apps[] | select(.name == "claude-pc-dae-voters-voters") | .releases[0].values'
 ONLY_ORCHESTRATOR='.spec.defaultValues.apps |= map(select(.name == "claude-orchestrator")) |
-    (.spec.defaultValues.apps[0].releases[0].values.config.repositories = [])'
+    (.spec.defaultValues.apps[0].releases[0].values.config.repositories = []) |
+    del(.spec.defaultValues.apps[0].releases[0].values.config.dailyReview)'
 expect pass "the kind cluster's claude-orchestrator and session store" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
     "$(cluster orchestrator < "${LOCAL_APPS}")"
 expect pass "a claude-orchestrator app alone on a kind cluster" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
@@ -1564,6 +1568,56 @@ expect fail "a claude-orchestrator app whose actions.enabled is the string \"tru
 expect fail "a claude-orchestrator app whose actions.dryRun is the string \"false\"" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.config.actions.dryRun) = \"false\"" "${LOCAL_APPS}" |
         cluster orchestrator-actions-dry-run-string)"
+# The daily review, issue #483: on in the kind cluster's server only, with its repo, New Relic account, region and
+# cluster, and its New Relic key from an environment variable
+[[ "$(yq "${ORCHESTRATOR} | .releases[0].values.config.dailyReview.enabled" "${LOCAL_APPS}")" == "true" ]] ||
+    { echo "FAIL: the kind cluster's claude-orchestrator hasn't config.dailyReview.enabled true" >&2; failures=$((failures + 1)); }
+[[ "$(yq "${ORCHESTRATOR} | .releases[0].values.config.dailyReview.enabled // false" "${TARGET_APPS}")" == "false" ]] ||
+    { echo "FAIL: the EKS cluster's claude-orchestrator has config.dailyReview on" >&2; failures=$((failures + 1)); }
+REVIEW="${ORCHESTRATOR} | .releases[0].values"
+expect pass "a claude-orchestrator app with the daily review off" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${REVIEW}.config.dailyReview.enabled) = false | (${REVIEW}.config.dailyReview) |= del(.repo)" \
+        "${LOCAL_APPS}" | cluster orchestrator-review-off)"
+expect pass "a claude-orchestrator app with the daily review and no New Relic sweep" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${REVIEW}) |= del(.newRelicApiKeySecret) | (${REVIEW}.config.dailyReview) |= del(.newRelic)" \
+        "${LOCAL_APPS}" | cluster orchestrator-review-no-sweep)"
+expect fail "a claude-orchestrator app with the daily review on a cluster that isn't kind" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${REVIEW}.config.dailyReview) = {\"enabled\": true, \"repo\": \"pc-dae-gitops/mac-k8s\"}" "${TARGET_APPS}" |
+        cluster orchestrator-review-eks "" false)"
+expect fail "a claude-orchestrator app whose dailyReview.enabled is the string \"true\"" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${REVIEW}.config.dailyReview.enabled) = \"true\"" "${LOCAL_APPS}" |
+        cluster orchestrator-review-string)"
+expect fail "a claude-orchestrator app with the daily review and no repo" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${REVIEW}.config.dailyReview) |= del(.repo)" "${LOCAL_APPS}" | cluster orchestrator-review-no-repo)"
+expect fail "a claude-orchestrator app whose daily review repo isn't one of its repositories" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${REVIEW}.config.dailyReview.repo) = \"example/other\"" "${LOCAL_APPS}" |
+        cluster orchestrator-review-other-repo)"
+expect fail "a claude-orchestrator app whose New Relic key is in the file" "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR} | .secrets[\"claude-newrelic-api-key\"].NEW_RELIC_API_KEY) = \"NRAK-EXAMPLE\"" \
+        "${LOCAL_APPS}" | cluster orchestrator-review-literal-key)"
+expect fail "a claude-orchestrator app whose newRelicApiKeySecret isn't one of its secrets" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${ORCHESTRATOR}) |= del(.secrets[\"claude-newrelic-api-key\"])" "${LOCAL_APPS}" |
+        cluster orchestrator-review-no-secret)"
+expect fail "a claude-orchestrator app whose daily review has a New Relic account but no newRelicApiKeySecret" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${REVIEW}) |= del(.newRelicApiKeySecret)" "${LOCAL_APPS}" | cluster orchestrator-review-no-key)"
+expect fail "a claude-orchestrator app whose daily review New Relic account isn't an ID" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${REVIEW}.config.dailyReview.newRelic.accountId) = \"abc\"" "${LOCAL_APPS}" |
+        cluster orchestrator-review-bad-account)"
+expect fail "a claude-orchestrator app whose daily review New Relic account is a deploy-apps.sh variable" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${REVIEW}.config.dailyReview.newRelic.accountId) = \"\${NEWRELIC_ACCOUNT_ID}\"" "${LOCAL_APPS}" |
+        cluster orchestrator-review-account-variable)"
+expect fail "a claude-orchestrator app whose daily review New Relic region isn't US or EU" \
+    "${ROOT_DIR}/bin/ci-apps.sh" --policy-only \
+    "$(yq "(${REVIEW}.config.dailyReview.newRelic.region) = \"AP\"" "${LOCAL_APPS}" |
+        cluster orchestrator-review-bad-region)"
+expect fail "a claude-orchestrator app whose daily review has no New Relic cluster" "${ROOT_DIR}/bin/ci-apps.sh" \
+    --policy-only "$(yq "(${REVIEW}.config.dailyReview.newRelic) |= del(.cluster)" "${LOCAL_APPS}" |
+        cluster orchestrator-review-no-cluster)"
 expect fail "a claude-orchestrator app with actions on and admissionPolicy off" "${ROOT_DIR}/bin/ci-apps.sh" \
     --policy-only "$(yq "(${ORCHESTRATOR} | .releases[0].values.admissionPolicy.enabled) = false" "${LOCAL_APPS}" |
         cluster orchestrator-actions-no-policy)"
